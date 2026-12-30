@@ -14,9 +14,12 @@ export const FORMATS = Object.fromEntries([
   }),
   ...F('barquette', {
     poulet: 500, dinde: 400, boeufHache: 400, boeufFilet: 300, porc: 450, jambon: 200, jambonCru: 100, saumon: 250, saumonFume: 100, cabillaud: 300, merlu: 300, crevettes: 200,
-    tomateCerise: 250, champignon: 250, fraise: 500, myrtille: 125, parmesan: 200, feta: 200, houmous: 240,
+    tomateCerise: 250, champignon: 250, fraise: 500, myrtille: 125, raisin: 500, cerise: 500, parmesan: 200, feta: 200, houmous: 240,
   }),
   ...F('sachet', { salade: 200, epinard: 200 }),
+  ...F('botte', { asperge: 400, radis: 200 }),
+  ...F('paquet', { betterave: 500 }),
+  ...F('quart', { pasteque: 1000 }),
   ...F('bouquet', { basilic: 25, persil: 50, coriandre: 40 }),
   ...F('bocal', { lentilles: 400, poisChiches: 400, haricotsRouges: 400, haricotsBlancs: 400, tomateCoulis: 400, tomatePelee: 400, pesto: 190, olive: 150, moutarde: 200, miel: 500, cacahuete: 350 }),
   ...F('boîte', { thon: 168, sardines: 90, mais: 140, laitCoco: 400 }),
@@ -27,7 +30,7 @@ export const FORMATS = Object.fromEntries([
   ...F('lot de 4', { yaourtGrec: 500 }),
   ...F('plaquette', { beurre: 250 }),
   ...F('tablette', { chocolat: 100 }),
-  ...F('pièce', { baguette: 250, mozzarella: 125, chevre: 180, ail: 50, brocoli: 400, chouFleur: 900, citron: 45, gingembre: 100 }),
+  ...F('pièce', { baguette: 250, mozzarella: 125, chevre: 180, ail: 50, brocoli: 400, chouFleur: 900, courge: 900, citron: 45, gingembre: 100 }),
 ]);
 
 /**
@@ -37,6 +40,7 @@ export const FORMATS = Object.fromEntries([
 export const GARDE = {
   salade: 3, epinard: 3, fraise: 3, champignon: 4, avocat: 4, brocoli: 5, banane: 5, myrtille: 5, mangue: 5,
   tomate: 6, tomateCerise: 6, concombre: 6, courgette: 6, aubergine: 6, chouFleur: 7, poire: 7, poivron: 8, poireau: 8, carotte: 14,
+  figue: 3, pasteque: 3, asperge: 4, radis: 4, melon: 4, cerise: 4, courge: 5, betterave: 5, abricot: 5, kaki: 5, raisin: 6, endive: 7, fenouil: 7, clementine: 10,
 };
 
 /** Autres noms, dont l'espagnol des étiquettes. Sert à la recherche et à reconnaître un produit. */
@@ -52,6 +56,8 @@ export const SYNONYMES = {
   champignon: 'champiñones', concombre: 'pepino', salade: 'lechuga laitue', epinard: 'espinacas', epinardSurgele: 'espinacas congeladas', haricotVert: 'judias verdes', petitsPois: 'guisantes',
   mais: 'maiz', avocat: 'aguacate', gingembre: 'jengibre', basilic: 'albahaca', persil: 'perejil', coriandre: 'cilantro', banane: 'platano', pomme: 'manzana', poire: 'pera', orange: 'naranja',
   fraise: 'fresas', myrtille: 'arandanos', citron: 'limon', compote: 'compota', raisinSec: 'pasas', datte: 'datiles', tomateCoulis: 'tomate triturado passata', tomatePelee: 'tomate pelado',
+  courge: 'calabaza cacahuete potiron potimarron doubeurre', asperge: 'esparragos trigueros', betterave: 'remolacha', endive: 'endibia chicon', fenouil: 'hinojo', radis: 'rabanos rabanitos',
+  clementine: 'mandarina mandarine', abricot: 'albaricoque', melon: 'melon', pasteque: 'sandia', raisin: 'uva', cerise: 'cereza', figue: 'higo', kaki: 'caqui persimon',
   huileOlive: 'aceite oliva', laitCoco: 'leche coco', sojaSauce: 'salsa soja', moutarde: 'mostaza', cacahuete: 'crema cacahuete beurre de cacahuètes', amande: 'almendras', noix: 'nueces',
   cajou: 'anacardos', cacao: 'cacao polvo', sesame: 'sesamo', houmous: 'hummus', olive: 'aceitunas', cumin: 'comino', herbes: 'hierbas provenzales', cannelle: 'canela',
 };

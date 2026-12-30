@@ -8,6 +8,7 @@ import { budgetPour, chercherAliments, deviner, manquants, sansAccent } from './
 import { RAYONS } from './data/formats.js';
 import { apportsPrises, noterCorps } from './domaine/suivi.js';
 import { remplacements } from './domaine/remplacements.js';
+import { NOMS_MOIS, deSaison, moisDe, produitsDuMois, saison } from './domaine/saisons.js';
 import { comptees, conseils, seancesDuJour } from './domaine/sport.js';
 import { demarrerScan, scannerPhoto } from './scanner.js';
 import { creerCourses } from './courses.js';
@@ -31,7 +32,7 @@ let etat = charger();
 const ui = {
   onglet: 'accueil', plats: 'idees', decalage: 0, jourJournal: 0, journal: 'repas', biblio: 'recettes', edition: !etat.profil, refuses: [],
   idee: { creneau: null, cat: '', page: 0 },
-  filtres: { q: '', temps: '', type: '', cat: '', cuisine: '', objectif: '', budget: '', diff: '', favoris: false },
+  filtres: { q: '', temps: '', type: '', cat: '', cuisine: '', objectif: '', budget: '', diff: '', saison: '', favoris: false },
 };
 let feuille = null; // fonction qui rend la feuille ouverte
 
@@ -202,7 +203,7 @@ function vueAccueil() {
 
 function composerJours(nb) {
   const cles = Array.from({ length: nb }, (_, i) => ajouterJours(cleActive(), i));
-  const jours = cles.map((c) => jour(c));
+  const jours = cles.map((c) => ({ ...jour(c), mois: moisDe(c) }));
   // Les plats affichés comptent comme récents : redemander donne autre chose.
   const r = recents(cles[0]);
   for (const c of cles) r.delete(c);
@@ -238,7 +239,7 @@ function listeIdees() {
   const actuels = new Set(j.repas.map((r) => r.recette));
   const cat = ui.idee.cat;
   // Une catégorie choisie exprès passe avant le temps habituel.
-  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => k === cleActive() && x.creneau === c && x.recette && !x.mange), evites: actuels, filtre: cat && !['stock', 'restes'].includes(cat) ? (r) => r.cats.includes(cat) : null });
+  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => k === cleActive() && x.creneau === c && x.recette && !x.mange), mois: moisDe(cleActive()), evites: actuels, filtre: cat === 'saison' ? (r) => deSaison(r.items, moisDe(cleActive())) : cat && !['stock', 'restes'].includes(cat) ? (r) => r.cats.includes(cat) : null });
   if (cat === 'restes') return { liste: liste.filter((x) => x.restes).sort((a, b) => b.restes.length - a.restes.length || b.note - a.note), cible, fixes };
   if (cat === 'stock') {
     const dispo = courses.stock()?.dispo || new Map();
@@ -275,9 +276,10 @@ function vueIdees() {
   ${choixBiblio()}
   ${choixJour()}
   <div class="puces defile" role="group" aria-label="Repas">${dispo.map((c) => `<button class="puce" data-act="idee-creneau" data-v="${c}" ${pression(ui.idee.creneau === c)}>${CRENEAUX[c].nom}</button>`).join('')}</div>
-  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${ui.idee.cat === 'restes' || courses.gaspi().restes.size ? `<button class="puce" data-act="idee-cat" data-v="restes" ${pression(ui.idee.cat === 'restes')}>Finir mes restes</button>` : ''}${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
+  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${ui.idee.cat === 'restes' || courses.gaspi().restes.size ? `<button class="puce" data-act="idee-cat" data-v="restes" ${pression(ui.idee.cat === 'restes')}>Finir mes restes</button>` : ''}<button class="puce" data-act="idee-cat" data-v="saison" ${pression(ui.idee.cat === 'saison')}>De saison</button>${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
   <section class="carte">
     ${cible ? `<p class="petit nb">Environ ${n0(cible.kcal)} kcal, en ${cible.temps >= 240 ? '60 min et plus' : `${cible.temps} min maximum`}${cible.emporter ? '. À préparer d’avance : ton agenda ne laisse pas le temps de cuisiner' : ''}</p>` : ''}
+    ${ui.idee.cat === 'saison' ? `<p class="petit">En ${NOMS_MOIS[moisDe(cleActive()) - 1]} : ${produitsDuMois(moisDe(cleActive())).map((x) => x.toLowerCase()).join(', ')}.</p>` : ''}
     <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}${c.manque ? `<br>${c.manque.length ? `Il manque : ${c.manque.map((i) => ALIMENTS[i.a].nom.toLowerCase()).join(', ')}` : 'Tu as tout'}` : ''}` })).join('') || (ui.idee.cat === 'stock' && '<p>Rien à faire avec ton stock seul pour ce repas. Essaie un autre moment de la journée, ou complète avec quelques courses.</p>') || (ui.idee.cat === 'restes' && '<p>Aucun plat ne finit tes restes à ce repas. Essaie un autre moment de la journée.</p>') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
     ${liste.length > 4 ? '<button class="btn second" data-act="idee-suite">Voir d’autres idées</button>' : ''}
     ${liste.length ? '<button class="btn" data-act="surprise">Surprends-moi</button>' : ''}
@@ -300,6 +302,10 @@ const infos = (items) => {
   return `<p class="petit">Allergènes d’après les ingrédients : ${al.length ? al.map((a) => ALLERGENES[a].toLowerCase()).join(', ') : 'aucun repéré'}.${inconnus.length ? ` Non renseignés pour ${inconnus.map((a) => esc(a.nom)).join(', ')}.` : ''} Vérifie toujours les étiquettes.<br>Coût estimé : ${euros(cout(items))} par portion${coutComplet(items) ? '' : ', sans les produits scannés'}.</p>`;
 };
 
+function texteSaison(items) {
+  const m = moisDe(cleDate()), { de, hors } = saison(items, m), l = (x) => x.map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ');
+  return de.length || hors.length ? `<p class="petit">En ${NOMS_MOIS[m - 1]}${de.length ? `, de saison : ${l(de)}` : ''}${hors.length ? `${de.length ? ' ;' : ','} hors saison : ${l(hors)}` : ''}.</p>` : '';
+}
 function ficheRecette(id, items, creneau) {
   const r = RECETTE[id];
   let personnes = 1;
@@ -308,6 +314,7 @@ function ficheRecette(id, items, creneau) {
     return `${titreFeuille(r.nom, `${r.cuisine} · ${r.temps} min`)}
     <div class="ligne"><span class="vignette" aria-hidden="true">${r.emoji}</span><button class="btn second" data-act="favori" data-id="${id}" ${pression(etat.favoris.includes(id))}>${etat.favoris.includes(id) ? '♥ Dans tes favoris' : '♡ Ajouter aux favoris'}</button></div>
     ${ok ? '' : '<div class="note">Cette recette contient un aliment que ton profil exclut.</div>'}
+    ${texteSaison(items)}
     <section class="carte">${quatre(apports(items))}<p class="petit">Pour une personne.</p></section>
     <section class="carte"><div class="ligne entre"><h3>Ingrédients</h3><div class="ligne"><button class="rond" data-act="personnes" data-v="-1" aria-label="Une personne de moins">−</button><span class="nb">${personnes} pers.</span><button class="rond" data-act="personnes" data-v="1" aria-label="Une personne de plus">+</button></div></div>${listeIngredients(items, personnes)}${infos(items)}</section>
     ${etapes(r)}
@@ -341,7 +348,7 @@ function ficheRepas(id, modifier = false) {
     if (remplacer && !r.mange) {
       const j = jour(), fixes = j.repas.filter((x) => x.id !== id);
       const cible = cibles(etat.profil, { ...j }, fixes.filter((x) => x.creneau !== r.creneau))[r.creneau];
-      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => x.id === id), evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
+      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => x.id === id), mois: moisDe(cleActive()), evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
       f.choix = liste;
       autres = `<section class="carte"><h3>Remplacer par</h3><div class="liste">${liste.map((c) => lignePlat({ act: 'remplacer-par', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}` })).join('') || '<p>Aucun autre plat ne convient avec ce temps et tes restrictions.</p>'}</div></section>`;
     }
@@ -557,7 +564,7 @@ function vueRecettes() {
   const F = ui.filtres;
   const cuisines = Object.fromEntries([...new Set(CATALOGUE.map((r) => r.cuisine))].sort().map((c) => [c, c]));
   const sel = (k, nom, table) => `<label class="champ">${nom}<select data-chg="filtre" data-v="${k}">${options(table, F[k], 'Tous')}</select></label>`;
-  const actifs = ['temps', 'type', 'cat', 'cuisine', 'objectif', 'budget', 'diff'].filter((k) => F[k]).length;
+  const actifs = ['temps', 'type', 'cat', 'cuisine', 'objectif', 'budget', 'diff', 'saison'].filter((k) => F[k]).length;
   return `
   <header class="entete"><p class="petit">${CATALOGUE.length} recettes</p><h1>Recettes</h1></header>
   ${choixBiblio()}
@@ -567,7 +574,7 @@ function vueRecettes() {
     ${sel('temps', 'Temps', { 5: '5 min', 10: '10 min', 15: '15 min', 30: '30 min', 45: '45 min', 60: '60 min et plus' })}
     ${sel('type', 'Repas', TYPES)}${sel('cat', 'Catégorie', CATEGORIES)}${sel('cuisine', 'Cuisine', cuisines)}
     ${sel('objectif', 'Objectif', { masse: 'Prise de masse', seche: 'Sèche', maintien: 'Maintien', performance: 'Performance' })}
-    ${sel('budget', 'Budget', BUDGETS)}${sel('diff', 'Difficulté', DIFFICULTES)}</div></details>
+    ${sel('budget', 'Budget', BUDGETS)}${sel('diff', 'Difficulté', DIFFICULTES)}${sel('saison', 'Saison', { 1: `De saison en ${NOMS_MOIS[moisDe(cleDate()) - 1]}` })}</div></details>
   <section class="carte" id="resultats">${resultats()}</section>`;
 }
 function resultats() {
@@ -576,7 +583,7 @@ function resultats() {
     && (!q || sansAccent(r.nom).includes(q) || r.items.some((i) => sansAccent(ALIMENTS[i.a].nom).includes(q)))
     && (!F.temps || F.temps === '60' || r.temps <= +F.temps) && (!F.type || r.types.includes(F.type)) && (!F.cat || r.cats.includes(F.cat))
     && (!F.cuisine || r.cuisine === F.cuisine) && (!F.objectif || r.objectifs.includes(F.objectif)) && (!F.budget || r.budget === F.budget)
-    && (!F.diff || r.diff === +F.diff) && (!F.favoris || etat.favoris.includes(r.id)));
+    && (!F.diff || r.diff === +F.diff) && (!F.saison || deSaison(r.items, moisDe(cleDate()))) && (!F.favoris || etat.favoris.includes(r.id)));
   return `<p class="petit">${l.length} compatible${l.length > 1 ? 's' : ''} avec ton profil</p><div class="liste">${l.map((r) => lignePlat({ act: 'recette', id: r.id, emoji: r.emoji, nom: r.nom, sous: `${resume(r.n)}<br>${r.temps} min · ${r.cuisine} · ${euros(r.prix)} environ` })).join('')}</div>${l.length ? '' : '<p>Aucune recette ne correspond à ces filtres.</p>'}`;
 }
 

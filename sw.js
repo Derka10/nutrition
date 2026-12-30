@@ -1,13 +1,13 @@
 // Hors ligne : chaque version est gardée en bloc, pour ne jamais mélanger deux versions.
 // À CHAQUE mise en ligne, changer VERSION : c'est ce qui déclenche la mise à jour.
-const VERSION = 'nutrition-lot6-2';
+const VERSION = 'nutrition-lot6-3';
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/stockage.js', 'js/scanner.js', 'js/sport.js', 'js/courses.js', 'js/suivi.js', 'js/graphiques.js',
   'js/agenda.js', 'js/assistant.js', 'js/rappels.js', 'js/serveur.js',
   'js/domaine/agenda.js', 'js/domaine/assistant.js', 'js/domaine/rappels.js', 'js/domaine/tendance.js',
   'js/data/ciqual.js', 'js/data/aliments.js', 'js/data/recettes.js', 'js/data/exercices.js', 'js/data/formats.js',
   'js/domaine/besoins.js', 'js/domaine/codebarres.js', 'js/domaine/cuisine.js', 'js/domaine/planning.js', 'js/domaine/produits.js',
-  'js/domaine/dates.js', 'js/domaine/courses.js', 'js/domaine/suivi.js', 'js/domaine/remplacements.js', 'js/domaine/restes.js', 'js/domaine/sport.js', 'js/domaine/progression.js',
+  'js/domaine/dates.js', 'js/domaine/courses.js', 'js/domaine/suivi.js', 'js/domaine/remplacements.js', 'js/domaine/restes.js', 'js/domaine/saisons.js', 'js/domaine/sport.js', 'js/domaine/progression.js',
   'icones/icone-180.png', 'icones/icone-512.png',
 ];
 

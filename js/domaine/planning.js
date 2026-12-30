@@ -5,6 +5,7 @@ import { GROS_GROUPES } from '../data/exercices.js';
 import { SPORTS, besoins } from './besoins.js';
 import { additionner, adapter, allergenes, apports, compatible, cout, niveauBudget } from './cuisine.js';
 import { finir, utiliser } from './restes.js';
+import { SAISON_MAX, noteSaison, saison } from './saisons.js';
 
 export const CRENEAUX = {
   pdj: { nom: 'Petit-déjeuner', part: 0.25 },
@@ -128,10 +129,10 @@ function besoinApres(jour, creneau) {
 /**
  * Candidats classés pour un créneau.
  * ctx : { cible, jour, recents: Map id -> jours écoulés, favoris: [], filtre: fn, evites: Set,
- *         stock: { dispo: Map aliment -> grammes, urgents: Set } ou null, gaspi: voir restes.js }
+ *         stock: { dispo: Map aliment -> grammes, urgents: Set } ou null, gaspi: voir restes.js, mois: 1 à 12 pour suivre les saisons }
  */
 export function candidats(profil, creneau, ctx) {
-  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set(), stock = null, gaspi = null } = ctx;
+  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set(), stock = null, gaspi = null, mois = null } = ctx;
   const sport = contexteSport(jour, creneau);
   const apres = sport === 'apres' ? besoinApres(jour, creneau) : null;
   const res = [];
@@ -162,16 +163,19 @@ export function candidats(profil, creneau, ctx) {
       urgents = frais.map((i) => i.a).filter((a) => stock.urgents.has(a));
       note += Math.min(urgents.length, 2) * 14;
     }
-    const c = { recette: r, items: aj.items, n, note, sport, urgents };
+    const s = mois ? saison(aj.items, mois) : null;
+    const pointsSaison = s ? noteSaison(s, (a) => stock?.dispo.has(a)) : 0;
+    note += pointsSaison;
+    const c = { recette: r, items: aj.items, n, note, sport, urgents, ...(s && { saison: s.de, pointsSaison }) };
     res.push(gaspi ? avecRestes(c, gaspi) : c);
   }
   return res.sort((a, b) => b.note - a.note);
 }
 
-/** Le même plat, mieux noté et légèrement ajusté s'il finit des légumes déjà achetés. */
+/** Le même plat, mieux noté et légèrement ajusté s'il finit des légumes déjà achetés. Il compte alors comme de saison : éviter la perte passe avant. */
 function avecRestes(c, gaspi) {
   const { items, utilises, bonus } = finir(c.items, gaspi);
-  return utilises.length ? { ...c, items, n: apports(items), note: c.note + bonus, restes: utilises } : c;
+  return utilises.length ? { ...c, items, n: apports(items), note: c.note + bonus + (c.saison ? SAISON_MAX - c.pointsSaison : 0), restes: utilises } : c;
 }
 
 /** Tirage pondéré : les mieux notés sortent plus souvent, sans être systématiques. */
@@ -198,7 +202,7 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
     const fixes = jour.repas.filter((r) => r.garde || r.mange || !r.recette);
     const cible = cibles(profil, jour, fixes);
     const listes = Object.entries(cible).map(([c, ci]) => ({
-      creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris, stock: options.stock }),
+      creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris, stock: options.stock, mois: jour.mois }),
     }));
     return { fixes, extra: jour.extra ? [jour.extra] : [], besoin: besoins(profil, jour.sport), listes };
   });
@@ -257,6 +261,8 @@ export function raisons(c, cible, autres = []) {
   if (c.sport === 'apres') r.push('Récupération après la séance');
   if (cible && Math.abs(c.n.kcal - cible.kcal) / cible.kcal <= 0.08) r.push('Calories au plus juste');
   if (c.urgents?.length) r.push(`À finir vite : ${c.urgents.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
+  const s = (c.saison || []).filter((a) => !c.restes?.includes(a));
+  if (s.length) r.push(`De saison : ${s.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
   if (c.restes?.length) r.push(`Finit un reste : ${c.restes.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
   const communs = [...new Set(autres.flatMap((x) => ingredientsCommuns(c.items, x.items)))].filter((a) => !c.restes?.includes(a));
   if (communs.length) r.push(`Réutilise : ${communs.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);

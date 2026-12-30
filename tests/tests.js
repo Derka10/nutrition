@@ -13,6 +13,7 @@ import { FORMATS, SYNONYMES } from '../js/data/formats.js';
 import { aFinir, ajouterStock, auPlacard, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, deviner, disponible, formatDe, lireQuantite, listeCourses, manquants, ranger, restesPrevus, restituer, retirerLigne, suiviBudget } from '../js/domaine/courses.js';
 import { GARDE } from '../js/data/formats.js';
 import { apresUsage, finir, utiliser } from '../js/domaine/restes.js';
+import { SAISONS, deSaison, noteSaison, saison } from '../js/domaine/saisons.js';
 import { brancherPrix } from '../js/domaine/planning.js';
 import { brancher } from '../js/stockage.js';
 import { annulerPrise, apportsPrises, bilanSemaine, boire, conseilForme, dosesRestantes, dureeNuit, ecartCouchers, mesures, noterCorps, objectifEau, prendre, prevus } from '../js/domaine/suivi.js';
@@ -939,6 +940,49 @@ test('Restes : sur deux jours, moins de légumes perdus et plats toujours varié
   const sans = total(false), avec = total(true);
   vrai(avec < sans, `${Math.round(avec)} g contre ${Math.round(sans)} g`);
   return `${Math.round(sans)} g sans, ${Math.round(avec)} g avec`;
+});
+
+// ---------- Saisons ----------
+test('Saisons : mois et aliments valides, une recette de saison chaque mois', () => {
+  for (const [a, m] of Object.entries(SAISONS)) vrai(ALIMENTS[a]?.rayon === 'Fruits et légumes' && m.length && m.every((x) => x >= 1 && x <= 12), a);
+  egal([SAISONS.courge, SAISONS.asperge], [[9, 10, 11, 12, 1, 2], [3, 4, 5, 6]]);
+  const nb = [];
+  for (let m = 1; m <= 12; m++) {
+    const l = CATALOGUE.filter((r) => deSaison(r.items, m)), rapides = l.filter((r) => r.types.includes('diner') && r.temps <= 30).length;
+    vrai(rapides >= 8 && l.filter((r) => r.types.includes('collation')).length >= 2, `mois ${m} : ${rapides} plats rapides`);
+    nb.push(rapides);
+  }
+  return `plats rapides par mois : ${nb.join(', ')}`;
+});
+test('Saisons : chaque légume frais a au moins deux plats de 30 minutes ou moins', () => {
+  for (const a of ['aubergine', 'champignon', 'chouFleur', 'poireau', 'courge', 'asperge', 'brocoli', 'courgette', 'epinard', 'fenouil', 'betterave', 'endive', 'radis', 'poivron', 'concombre', 'carotte'])
+    vrai(CATALOGUE.filter((r) => r.types.includes('diner') && r.temps <= 30 && r.items.some((i) => i.a === a)).length >= 2, a);
+});
+test('Saisons : plats composés suivent le mois, sans perdre l’équilibre', () => {
+  const part = (mois, suivi) => {
+    const h = hasard(21 + mois); let hors = 0, n = 0;
+    for (let i = 0; i < 20; i++) {
+      const { repas: l, manques } = composer(profil(), [jour(suivi ? { mois } : {})], {}, h);
+      egal(manques, []);
+      proche(additionner(l[0].map((r) => apports(r.items))).kcal / besoins(profil()).kcal, 1, 0.08);
+      for (const r of l[0]) { n++; if (saison(r.items, mois).hors.length) hors++; }
+    }
+    return hors / n;
+  };
+  const sortie = [];
+  for (const m of [1, 4, 7, 10]) { const sans = part(m, false), avec = part(m, true); vrai(avec < sans * 0.6, `mois ${m} : ${avec} contre ${sans}`); sortie.push(`${m} : ${Math.round(sans * 100)} → ${Math.round(avec * 100)} %`); }
+  return `hors saison, ${sortie.join(', ')}`;
+});
+test('Saisons : finir un légume passe avant la saison', () => {
+  const h = hasard(5); let n = 0;
+  for (let i = 0; i < 40; i++) if (composer(profil(), [jour({ mois: 1 })], { gaspi: { restes: new Map([['courgette', 400]]), format: () => 1000 } }, h).repas[0].some((r) => r.items.some((x) => x.a === 'courgette'))) n++;
+  vrai(n >= 28, `${n} fois sur 40`);
+  return `courgette en janvier : ${n} fois sur 40`;
+});
+test('Saisons : un produit hors saison déjà en stock n’est pas écarté', () => {
+  egal(noteSaison({ de: [], hors: ['tomate'] }), -16);
+  egal(Math.abs(noteSaison({ de: [], hors: ['tomate'] }, (a) => a === 'tomate')), 0);
+  egal(saison([{ a: 'tomate', g: 30 }], 1), { de: [], hors: [] });
 });
 
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {

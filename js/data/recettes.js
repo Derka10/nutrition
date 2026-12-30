@@ -206,4 +206,168 @@ R('bowl-boeuf-haricots', 'Bowl riz, bœuf et haricots rouges', '🍚', PLAT, 'Me
 R('riz-thon-avocat', 'Riz, thon, avocat et maïs', '🥑', PLAT, 'Méditerranéenne', 'rapide transportable meal-prep', 5, 12, 1,
   'riz:85 thon:120 avocat:60 mais:50 tomateCerise:100 citron:10 huileOlive:4',
   ['Cuis le riz et passe-le rapidement sous l’eau froide.', 'Coupe l’avocat et les tomates.', 'Mélange avec le thon, le maïs, l’huile et le citron.']);
+
+// Recettes de saison, et légumes qui n'avaient qu'une recette longue
+R('riz-boeuf-aubergine', 'Riz, bœuf haché et aubergine', '🍆', PLAT, 'Asiatique', 'rapide meal-prep transportable', 8, 18, 1,
+  'riz:80 boeufHache:120 aubergine:250 sojaSauce:15 ail:4 huileOlive:10',
+  ['Cuis le riz.', 'Fais dorer l’aubergine en petits dés 10 minutes dans l’huile.', 'Ajoute le bœuf et l’ail, cuis jusqu’à ce que la viande soit bien cuite.', 'Verse la sauce soja, mélange et sers sur le riz.']);
+R('pates-aubergine-mozza', 'Pâtes aubergine, tomate et mozzarella', '🍝', PLAT, 'Italienne', 'rapide', 7, 20, 1,
+  'pates:85 aubergine:220 tomateCoulis:150 mozzarella:60 ail:4 huileOlive:10 basilic:5',
+  ['Fais dorer l’aubergine en petits dés 12 minutes dans l’huile.', 'Ajoute l’ail et le coulis, laisse mijoter 6 minutes.', 'Cuis les pâtes et mélange-les à la sauce.', 'Ajoute la mozzarella en morceaux et le basilic.']);
+R('curry-aubergine-pois-chiches', 'Curry d’aubergine et pois chiches', '🍛', PLAT, 'Indienne', 'rapide meal-prep transportable', 8, 20, 1,
+  'aubergine:220 poisChiches:180 basmati:60 laitCoco:60 tomatePelee:120 curry:4 ail:4 huileOlive:7',
+  ['Cuis le riz.', 'Fais dorer l’aubergine en dés 10 minutes dans l’huile avec l’ail et le curry.', 'Ajoute les tomates, le lait de coco et les pois chiches, laisse mijoter 10 minutes.', 'Sers avec le riz.']);
+R('omelette-champignons', 'Omelette aux champignons et fromage', '🍄', PLAT, 'Française', 'rapide', 6, 10, 1,
+  'oeuf:150 champignon:200 emmental:25 pain:80 salade:40 huileOlive:6',
+  ['Fais sauter les champignons émincés 6 minutes dans l’huile.', 'Verse les œufs battus et le fromage, cuis 3 à 4 minutes.', 'Plie et sers avec la salade et le pain.']);
+R('riz-poulet-champignons', 'Riz crémeux, poulet et champignons', '🍚', PLAT, 'Française', 'rapide meal-prep transportable', 7, 20, 1,
+  'riz:80 poulet:140 champignon:200 creme:30 oignon:40 parmesan:8 huileOlive:6',
+  ['Cuis le riz.', 'Fais dorer le poulet en dés et l’oignon dans l’huile, jusqu’à ce que le poulet soit cuit à cœur.', 'Ajoute les champignons émincés, cuis 6 minutes.', 'Mélange avec la crème, le parmesan et le riz.']);
+R('pates-champignons-epinards', 'Pâtes champignons et épinards', '🍄', PLAT, 'Italienne', 'rapide', 6, 12, 1,
+  'pates:90 champignon:200 epinard:60 creme:30 parmesan:20 ail:4 huileOlive:8',
+  ['Cuis les pâtes dans l’eau salée.', 'Fais sauter les champignons et l’ail 7 minutes dans l’huile.', 'Ajoute les épinards et la crème, laisse tomber 1 minute.', 'Mélange avec les pâtes et le parmesan.']);
+R('dinde-champignons-semoule', 'Dinde aux champignons et semoule', '🍗', PLAT, 'Française', 'rapide meal-prep transportable', 7, 13, 1,
+  'semoule:75 dinde:150 champignon:200 creme:30 moutarde:6 oignon:40 huileOlive:7',
+  ['Fais dorer la dinde en lanières et l’oignon dans l’huile, jusqu’à ce que la dinde soit cuite à cœur.', 'Ajoute les champignons émincés, cuis 6 minutes.', 'Ajoute la crème et la moutarde.', 'Verse le même volume d’eau bouillante sur la semoule, couvre 5 minutes, égraine et sers.']);
+R('nouilles-tofu-champignons', 'Nouilles, tofu et champignons', '🍜', PLAT, 'Asiatique', 'rapide', 8, 12, 1,
+  'nouilles:85 tofu:130 champignon:180 carotte:60 sojaSauce:15 gingembre:4 huileOlive:7',
+  ['Cuis les nouilles selon le paquet.', 'Fais dorer le tofu en dés 6 minutes dans l’huile.', 'Ajoute la carotte en fines lamelles, les champignons et le gingembre, saute 6 minutes.', 'Mélange avec les nouilles et la sauce soja.']);
+R('curry-chou-fleur', 'Curry de chou-fleur et pois chiches', '🍛', PLAT, 'Indienne', 'rapide meal-prep transportable', 8, 20, 1,
+  'chouFleur:250 poisChiches:150 basmati:65 laitCoco:70 curry:4 oignon:40 huileOlive:6',
+  ['Cuis le riz.', 'Fais revenir l’oignon et le curry dans l’huile.', 'Ajoute le chou-fleur en petits bouquets, le lait de coco et un petit verre d’eau, couvre 12 minutes.', 'Ajoute les pois chiches 5 minutes et sers avec le riz.']);
+R('pates-chou-fleur', 'Pâtes au chou-fleur, ail et parmesan', '🍝', PLAT, 'Italienne', 'rapide', 6, 18, 1,
+  'pates:90 chouFleur:250 ail:4 parmesan:25 huileOlive:12 persil:4',
+  ['Cuis le chou-fleur en petits bouquets 6 minutes dans l’eau salée, puis ajoute les pâtes.', 'Égoutte en gardant un peu d’eau.', 'Fais dorer l’ail dans l’huile, ajoute les pâtes et le chou-fleur, et saute 3 minutes avec l’eau gardée.', 'Ajoute le parmesan et le persil.']);
+R('poulet-chou-fleur-boulgour', 'Poulet, chou-fleur au cumin et boulgour', '🥘', PLAT, 'Orientale', 'rapide meal-prep transportable', 8, 20, 1,
+  'boulgour:75 poulet:150 chouFleur:250 cumin:2 citron:10 huileOlive:11 fromageBlanc:50',
+  ['Cuis le boulgour selon le paquet.', 'Fais dorer le chou-fleur en petits bouquets 8 minutes dans l’huile avec le cumin.', 'Ajoute le poulet en dés et cuis 10 minutes, jusqu’à cœur.', 'Mélange le fromage blanc et le citron, et sers en sauce.']);
+R('riz-saute-chou-fleur', 'Riz sauté au chou-fleur et aux œufs', '🍳', PLAT, 'Asiatique', 'rapide', 8, 20, 1,
+  'riz:75 chouFleur:220 oeuf:100 petitsPois:60 sojaSauce:15 huileOlive:9',
+  ['Cuis le riz et égoutte-le.', 'Coupe le chou-fleur très petit et fais-le sauter 8 minutes dans l’huile avec les petits pois.', 'Pousse les légumes et brouille les œufs.', 'Ajoute le riz et la sauce soja, mélange 2 minutes.']);
+R('pates-saumon-poireau', 'Pâtes saumon et poireaux', '🐟', PLAT, 'Française', 'rapide', 7, 16, 1,
+  'pates:80 saumon:110 poireau:200 creme:30 citron:5 huileOlive:4',
+  ['Fais fondre le poireau en fines rondelles 10 minutes dans l’huile.', 'Ajoute le saumon en dés, cuis 4 minutes.', 'Cuis les pâtes et égoutte-les.', 'Mélange avec la crème et le citron.']);
+R('omelette-poireau-chevre', 'Omelette poireaux et chèvre', '🧀', PLAT, 'Française', 'rapide', 6, 16, 1,
+  'oeuf:150 poireau:200 chevre:40 pain:80 huileOlive:6',
+  ['Fais fondre le poireau en fines rondelles 11 minutes dans l’huile.', 'Verse les œufs battus et le chèvre émietté.', 'Cuis 4 à 5 minutes et sers avec le pain.']);
+R('lentilles-poireau-jambon', 'Lentilles aux poireaux et jambon', '🍲', PLAT, 'Française', 'rapide meal-prep transportable', 7, 16, 1,
+  'lentilles:300 poireau:200 jambon:80 moutarde:6 huileOlive:9 pain:40',
+  ['Fais fondre le poireau en fines rondelles 11 minutes dans l’huile.', 'Ajoute les lentilles rincées et la moutarde, chauffe 4 minutes.', 'Ajoute le jambon en lanières et sers avec le pain.']);
+R('poulet-poireau-coco', 'Poulet, poireaux et lait de coco', '🥥', PLAT, 'Asiatique', 'rapide meal-prep transportable', 7, 18, 1,
+  'riz:75 poulet:140 poireau:200 curry:3 laitCoco:50 huileOlive:4',
+  ['Cuis le riz.', 'Fais dorer le poulet en dés dans l’huile avec le curry.', 'Ajoute le poireau en fines rondelles et le lait de coco, couvre 10 minutes, jusqu’à ce que le poulet soit cuit à cœur.', 'Sers avec le riz.']);
+R('soupe-poireau-pdt', 'Soupe poireaux et pommes de terre, œufs mollets', '🍲', PLAT, 'Française', 'rapide', 8, 20, 1,
+  'poireau:200 pdt:300 oeuf:100 creme:20 pain:60 emmental:15',
+  ['Cuis le poireau et les pommes de terre en petits dés 18 minutes, couverts d’eau salée.', 'Cuis les œufs 6 minutes dans l’eau bouillante.', 'Mixe la soupe avec la crème.', 'Sers avec les œufs, le fromage et le pain.']);
+R('pates-courge-chevre', 'Pâtes à la courge, chèvre et noix', '🎃', PLAT, 'Italienne', 'rapide', 8, 18, 1,
+  'pates:80 courge:250 chevre:40 noix:10 ail:4 huileOlive:6',
+  ['Fais dorer la courge en petits dés 15 minutes dans l’huile avec l’ail et un fond d’eau.', 'Cuis les pâtes dans l’eau salée.', 'Écrase la moitié de la courge et mélange le tout.', 'Ajoute le chèvre et les noix.']);
+R('dahl-courge', 'Lentilles corail et courge au curry', '🎃', PLAT, 'Indienne', 'rapide meal-prep transportable', 8, 22, 1,
+  'lentilleCorail:70 courge:250 basmati:50 laitCoco:50 curry:4 oignon:50 huileOlive:4',
+  ['Fais revenir l’oignon et le curry dans l’huile.', 'Ajoute les lentilles rincées, la courge en petits dés, le lait de coco et un grand verre d’eau.', 'Laisse mijoter 18 minutes en remuant.', 'Sers avec le riz cuit à part.']);
+R('veloute-courge', 'Velouté de courge, pois chiches et tartines de chèvre', '🥣', PLAT, 'Française', 'rapide', 8, 20, 1,
+  'courge:350 poisChiches:120 creme:20 pain:80 chevre:30 cumin:1 huileOlive:4',
+  ['Cuis la courge en petits dés 15 minutes dans un peu d’eau salée.', 'Mixe avec la crème et la moitié des pois chiches.', 'Fais dorer le reste des pois chiches dans l’huile avec le cumin.', 'Sers avec le pain grillé et le chèvre.']);
+R('quinoa-poulet-courge', 'Quinoa, poulet, courge et feta', '🎃', PLAT, 'Méditerranéenne', 'rapide meal-prep transportable', 8, 20, 1,
+  'quinoa:70 poulet:150 courge:250 feta:30 huileOlive:9',
+  ['Rince le quinoa et cuis-le 15 minutes.', 'Fais dorer la courge en petits dés 10 minutes dans l’huile.', 'Ajoute le poulet en dés et cuis 10 minutes, jusqu’à cœur.', 'Mélange le tout avec la feta.']);
+R('gnocchi-courge', 'Gnocchis, courge et jambon cru', '🥔', PLAT, 'Italienne', 'rapide', 8, 17, 1,
+  'gnocchi:230 courge:200 jambonCru:30 parmesan:12 huileOlive:9',
+  ['Fais dorer la courge en petits dés 14 minutes dans l’huile avec un fond d’eau.', 'Cuis les gnocchis 2 minutes dans l’eau et égoutte-les.', 'Mélange avec la courge, puis ajoute le jambon et le parmesan.']);
+R('pates-brocoli-dinde', 'Pâtes brocoli et dinde', '🥦', PLAT, 'Italienne', 'rapide meal-prep transportable', 6, 14, 1,
+  'pates:85 dinde:130 brocoli:200 ail:4 parmesan:10 huileOlive:9',
+  ['Cuis les pâtes et ajoute le brocoli en petits bouquets 5 minutes avant la fin.', 'Fais dorer la dinde en dés avec l’ail dans l’huile, jusqu’à ce qu’elle soit cuite à cœur.', 'Mélange le tout et ajoute le parmesan.']);
+R('salade-endives', 'Salade d’endives, pomme, noix et jambon', '🥗', PLAT, 'Française', 'express sans-cuisson transportable', 10, 0, 1,
+  'endive:200 pomme:120 noix:20 emmental:40 jambon:80 moutarde:6 huileOlive:7 pain:80',
+  ['Émince les endives et coupe la pomme en dés.', 'Ajoute le jambon, le fromage et les noix.', 'Assaisonne avec l’huile et la moutarde, sers avec le pain.']);
+R('salade-betterave-lentilles', 'Salade lentilles, betterave et feta', '🥗', PLAT, 'Française', 'express sans-cuisson transportable meal-prep', 8, 0, 1,
+  'lentilles:250 betterave:150 feta:50 noix:12 oignon:20 huileOlive:9 citron:10 pain:40',
+  ['Rince et égoutte les lentilles.', 'Ajoute la betterave en dés, l’oignon émincé, la feta et les noix.', 'Assaisonne d’huile et de citron, sers avec le pain.']);
+R('betterave-sardines', 'Pommes de terre, betterave et sardines', '🐟', PLAT, 'Française', 'rapide transportable', 8, 18, 1,
+  'betterave:150 sardines:110 pdt:280 fromageBlanc:60 moutarde:5 oignon:20 huileOlive:4',
+  ['Cuis les pommes de terre en morceaux 15 à 18 minutes à l’eau.', 'Mélange le fromage blanc, la moutarde et l’huile.', 'Ajoute la betterave en dés, l’oignon et les sardines, puis la sauce.']);
+R('saumon-fenouil-orange', 'Saumon, fenouil et orange', '🍊', PLAT, 'Méditerranéenne', 'rapide', 8, 16, 1,
+  'saumon:130 fenouil:250 orange:100 boulgour:70 huileOlive:4 citron:5',
+  ['Cuis le boulgour selon le paquet.', 'Fais dorer le fenouil en fines lamelles 9 minutes dans l’huile.', 'Ajoute le saumon et cuis 3 à 4 minutes par face.', 'Sers avec l’orange en morceaux et le citron.']);
+R('cabillaud-fenouil', 'Cabillaud, fenouil et sauce tomate', '🐟', PLAT, 'Méditerranéenne', 'rapide', 7, 20, 1,
+  'cabillaud:180 fenouil:200 tomatePelee:150 semoule:75 huileOlive:12 ail:4',
+  ['Fais revenir le fenouil en fines lamelles et l’ail 8 minutes dans l’huile.', 'Ajoute les tomates, laisse mijoter 5 minutes.', 'Dépose le cabillaud dans la sauce et couvre 7 minutes.', 'Prépare la semoule avec le même volume d’eau bouillante et sers.']);
+R('porc-endives-lentilles', 'Porc, endives poêlées et lentilles', '🍖', PLAT, 'Française', 'rapide', 8, 20, 1,
+  'porc:150 endive:250 lentilles:250 moutarde:8 miel:5 huileOlive:9',
+  ['Fais dorer les endives coupées en deux 12 minutes dans la moitié de l’huile, avec le miel et un fond d’eau.', 'Cuis le porc en médaillons 4 à 5 minutes par face dans le reste d’huile, jusqu’à cœur.', 'Réchauffe les lentilles avec la moutarde et sers.']);
+R('pois-chiches-epinards', 'Pois chiches aux épinards et œuf', '🥬', PLAT, 'Espagnole', 'rapide', 5, 12, 1,
+  'poisChiches:250 epinard:150 tomateCoulis:100 ail:4 cumin:2 oeuf:50 pain:60 huileOlive:9',
+  ['Fais dorer l’ail et le cumin dans l’huile.', 'Ajoute les épinards, puis le coulis et les pois chiches, et laisse mijoter 6 minutes.', 'Casse l’œuf dedans, couvre 4 minutes et sers avec le pain.']);
+R('pates-asperges-jambon', 'Pâtes aux asperges et jambon cru', '🌿', PLAT, 'Italienne', 'rapide', 6, 12, 1,
+  'pates:85 asperge:200 jambonCru:40 parmesan:12 huileOlive:9 citron:5',
+  ['Cuis les pâtes dans l’eau salée.', 'Fais sauter les asperges en tronçons 7 minutes dans l’huile.', 'Mélange avec les pâtes et le citron.', 'Ajoute le jambon et le parmesan.']);
+R('oeufs-asperges-pdt', 'Asperges, œufs et pommes de terre', '🥚', PLAT, 'Française', 'rapide', 8, 20, 1,
+  'oeuf:150 asperge:250 pdt:280 huileOlive:9 parmesan:10',
+  ['Cuis les pommes de terre en petits morceaux 15 minutes à l’eau.', 'Fais dorer les asperges 8 minutes dans la moitié de l’huile, puis réserve.', 'Cuis les œufs au plat dans le reste d’huile.', 'Sers ensemble avec le parmesan.']);
+R('riz-poulet-asperges', 'Riz, poulet, asperges et petits pois', '🌱', PLAT, 'Italienne', 'rapide meal-prep transportable', 7, 20, 1,
+  'riz:80 poulet:140 asperge:180 petitsPois:70 parmesan:10 huileOlive:9',
+  ['Cuis le riz.', 'Fais dorer le poulet en dés dans l’huile, jusqu’à cœur.', 'Ajoute les asperges en tronçons et les petits pois avec un fond d’eau, couvre 7 minutes.', 'Mélange avec le riz et le parmesan.']);
+R('saumon-asperges-quinoa', 'Saumon, asperges et quinoa', '🐠', PLAT, 'Internationale', 'rapide', 6, 18, 1,
+  'quinoa:65 saumon:120 asperge:200 citron:10 huileOlive:3',
+  ['Rince le quinoa et cuis-le 15 minutes.', 'Fais dorer les asperges 7 minutes dans l’huile.', 'Ajoute le saumon et cuis 3 à 4 minutes par face.', 'Sers avec le citron.']);
+R('salade-pdt-radis-thon', 'Salade pommes de terre, radis et thon', '🥗', PLAT, 'Française', 'rapide transportable meal-prep', 8, 18, 1,
+  'pdt:300 radis:100 thon:112 oeuf:50 salade:40 huileOlive:10 moutarde:6',
+  ['Cuis les pommes de terre en morceaux 15 à 18 minutes à l’eau, avec l’œuf pendant 9 minutes.', 'Mélange l’huile et la moutarde.', 'Ajoute les radis en rondelles, la salade, le thon et l’œuf coupé.']);
+R('pita-feta-radis', 'Pita feta, radis et concombre', '🫓', PLAT, 'Grecque', 'express sans-cuisson transportable', 10, 0, 1,
+  'pita:140 feta:50 radis:80 concombre:100 poisChiches:80 fromageBlanc:50 huileOlive:3',
+  ['Écrase les pois chiches avec le fromage blanc et l’huile.', 'Tartine les pitas ouvertes.', 'Garnis de feta, de radis et de concombre en rondelles.']);
+R('gaspacho-oeufs', 'Gaspacho, œufs et jambon cru', '🍅', PLAT, 'Espagnole', 'rapide', 12, 9, 1,
+  'tomate:350 concombre:100 poivron:80 baguette:100 oeuf:100 jambonCru:30 huileOlive:12 ail:2',
+  ['Mixe la tomate, le concombre, le poivron, l’ail, l’huile et un petit morceau de pain.', 'Garde au frais pendant que les œufs cuisent 9 minutes à l’eau.', 'Sers le gaspacho avec les œufs et le jambon en morceaux, et le reste du pain.']);
+R('melon-jambon-mozza', 'Melon, jambon cru et mozzarella', '🍈', PLAT, 'Italienne', 'express sans-cuisson', 8, 0, 1,
+  'melon:250 jambonCru:50 mozzarella:70 salade:50 baguette:90 huileOlive:4',
+  ['Coupe le melon et la mozzarella en morceaux.', 'Dispose-les sur la salade avec le jambon.', 'Ajoute l’huile et sers avec le pain.']);
+R('pasteque-feta-quinoa', 'Quinoa, pastèque et feta', '🍉', PLAT, 'Grecque', 'rapide', 8, 15, 1,
+  'pasteque:250 feta:70 concombre:100 quinoa:65 huileOlive:4 basilic:4',
+  ['Rince le quinoa, cuis-le 15 minutes et passe-le sous l’eau froide.', 'Coupe la pastèque, le concombre et la feta en dés.', 'Mélange avec l’huile et le basilic, et sers frais.']);
+R('poulet-ratatouille', 'Poulet, ratatouille rapide et riz', '🍆', PLAT, 'Méditerranéenne', 'rapide meal-prep transportable', 10, 20, 1,
+  'riz:75 poulet:150 courgette:150 aubergine:120 tomate:120 ail:4 huileOlive:10 herbes:1',
+  ['Cuis le riz.', 'Fais dorer l’aubergine et la courgette en petits dés 8 minutes dans l’huile.', 'Ajoute le poulet en dés, puis la tomate, l’ail et les herbes.', 'Laisse cuire 12 minutes, jusqu’à ce que le poulet soit cuit à cœur.']);
+R('pates-courgette-crevettes', 'Pâtes courgette et crevettes', '🍤', PLAT, 'Italienne', 'rapide', 6, 12, 1,
+  'pates:85 crevettes:140 courgette:200 ail:4 citron:10 huileOlive:12',
+  ['Cuis les pâtes dans l’eau salée.', 'Fais sauter la courgette en demi-rondelles 8 minutes dans l’huile avec l’ail.', 'Ajoute les crevettes 2 minutes.', 'Mélange avec les pâtes et le citron.']);
+R('courgette-oeufs-feta', 'Poêlée de courgette, œufs et feta', '🍳', PLAT, 'Grecque', 'rapide', 5, 13, 1,
+  'oeuf:150 courgette:250 feta:40 pita:70 huileOlive:6',
+  ['Fais dorer la courgette en rondelles 8 minutes dans l’huile.', 'Casse les œufs dessus, ajoute la feta et couvre 4 à 5 minutes.', 'Sers avec la pita.']);
+R('porridge-pomme', 'Porridge pomme et cannelle', '🍎', 'pdj', 'Internationale', 'rapide', 4, 6, 1,
+  'avoine:60 lait:250 pomme:120 noix:10 cannelle:1',
+  ['Chauffe l’avoine, le lait et la pomme en petits dés 6 minutes en remuant.', 'Ajoute les noix et la cannelle.']);
+R('porridge-poire-chocolat', 'Porridge poire et chocolat', '🍐', 'pdj', 'Internationale', 'rapide', 4, 6, 1,
+  'avoine:60 laitSoja:250 poire:120 chocolat:10',
+  ['Chauffe l’avoine et la boisson au soja 6 minutes en remuant.', 'Ajoute la poire en dés et le chocolat en morceaux.']);
+R('tartines-chevre-poire', 'Tartines chèvre, poire et miel', '🍯', 'pdj', 'Française', 'express', 4, 3, 1,
+  'pain:80 chevre:30 poire:100 miel:8',
+  ['Fais griller le pain.', 'Tartine le chèvre, ajoute la poire en lamelles et le miel.']);
+R('fromage-abricots', 'Fromage frais, abricots et avoine', '🍑', 'pdj collation', 'Française', 'express sans-cuisson', 4, 0, 1,
+  'petitSuisse:200 abricot:135 avoine:30 miel:10',
+  ['Verse le fromage frais dans un bol.', 'Ajoute les abricots en morceaux, l’avoine et le miel.']);
+R('bol-raisin-muesli', 'Fromage blanc, raisin et muesli', '🍇', 'pdj collation', 'Française', 'express sans-cuisson', 3, 0, 1,
+  'fromageBlanc:200 raisin:120 muesli:40',
+  ['Verse le fromage blanc dans un bol.', 'Ajoute le raisin coupé en deux et le muesli.']);
+R('yaourt-clementine', 'Yaourt grec, clémentines et amandes', '🍊', 'collation', 'Internationale', 'express sans-cuisson', 3, 0, 1,
+  'yaourtGrec:125 clementine:140 amande:12',
+  ['Épluche les clémentines.', 'Mélange-les au yaourt avec les amandes.']);
+R('yaourt-figues', 'Yaourt grec, figues et noix', '🌰', 'collation', 'Grecque', 'express sans-cuisson', 3, 0, 1,
+  'yaourtGrec:125 figue:90 noix:12',
+  ['Coupe les figues en quartiers.', 'Ajoute-les au yaourt avec les noix.']);
+R('fromage-cerises', 'Fromage frais, cerises et amandes', '🍒', 'collation', 'Française', 'express sans-cuisson', 4, 0, 1,
+  'petitSuisse:200 cerise:120 amande:15',
+  ['Dénoyaute les cerises.', 'Mélange-les au fromage frais avec les amandes.']);
+R('yaourt-kaki', 'Yaourt grec, kaki et noix', '🧡', 'collation', 'Internationale', 'express sans-cuisson', 3, 0, 1,
+  'yaourtGrec:125 kaki:150 noix:10',
+  ['Coupe le kaki en dés.', 'Ajoute-le au yaourt avec les noix.']);
+R('melon-jambon', 'Melon et jambon cru', '🍈', 'collation', 'Espagnole', 'express sans-cuisson', 4, 0, 1,
+  'melon:200 jambonCru:30 baguette:40',
+  ['Coupe le melon en tranches.', 'Sers avec le jambon et le pain.']);
+R('orange-dattes', 'Orange, dattes et amandes', '🍊', 'collation', 'Orientale', 'express sans-cuisson transportable', 3, 0, 1,
+  'orange:200 datte:24 amande:10',
+  ['Épluche l’orange.', 'Mange-la avec les dattes et les amandes.']);
+R('pasteque-amandes', 'Pastèque et amandes', '🍉', 'collation', 'Internationale', 'express sans-cuisson', 2, 0, 1,
+  'pasteque:300 amande:15',
+  ['Coupe la pastèque en morceaux.', 'Sers bien frais avec les amandes.']);
 export { RECETTES };

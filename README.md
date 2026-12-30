@@ -6,7 +6,7 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 ## Lot 1
 
 - Profil, objectif et besoins estimés, avec le sport du jour.
-- 65 recettes, filtres, favoris, « Surprends-moi ».
+- 119 recettes, filtres, favoris, « Surprends-moi ».
 - Planning sur un ou deux jours, remplacement, quantités modifiables, repas libre.
 - Grammes et ustensiles affichés ensemble.
 - Export, import et effacement des données. Tout reste sur l'appareil.
@@ -45,6 +45,7 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 - Rappels, désactivés au départ, réglables un par un, huit par jour au plus. Ils passent par un [petit serveur gratuit](serveur/LISEZMOI.md) qui ne reçoit que des heures et des textes neutres.
 - Assistant et photo d'assiette : l'app prépare la demande, l'utilisateur la partage à son appli d'IA. Aucun service payant. Les macros d'une photo sont recalculées avec Ciqual.
 - Restes : un légume vendu en plus grande quantité que prévu oriente les plats suivants, dont la quantité s'ajuste un peu pour le finir.
+- Saisons (France et Espagne) : les plats aux produits du mois passent devant, ceux hors saison derrière, sauf si le produit est déjà en stock.
 - Tendance du poids : ajustement calorique proposé, jamais appliqué sans accord.
 
 ## Lancer
