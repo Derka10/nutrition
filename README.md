@@ -32,6 +32,13 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 - Budget, dépenses, prix notés par magasin. Sans prix noté, tout est marqué « ≈ » : estimé.
 - `js/data/formats.js` : formats de vente estimés et synonymes français et espagnols.
 
+## Lot 5
+
+- Eau, sommeil, forme (énergie, courbatures, motivation) et mesures du corps, avec historique. Le dernier poids noté recalcule les besoins.
+- Compléments : dose, jours, stock, prises. Calories et macros comptées seulement si elles sont recopiées de l'étiquette.
+- Bilan du lundi au dimanche : chiffres, points positifs, trois axes au plus. Aucune conclusion sous trois jours notés.
+- Remplacement d'un ingrédient d'un repas prévu, quantité équivalente, stock d'abord, allergies respectées.
+
 ## Lancer
 
 Aucune installation ni compilation, un serveur de fichiers suffit :
@@ -48,7 +55,7 @@ python -m http.server 8123
 - `js/domaine/` : calculs (besoins, quantités, planning), sans affichage.
 - `js/data/` : aliments et recettes. `ciqual.js` est généré par `python tools/ciqual.py`.
 - `js/stockage.js` : enregistrement et contrôle des données.
-- `js/app.js` : interface. `js/sport.js` : onglet Sport. `js/courses.js` : onglet Courses. `js/graphiques.js` : graphiques. `js/scanner.js` : caméra et photo.
+- `js/app.js` : interface. `js/sport.js` : onglet Sport. `js/courses.js` : onglet Courses. `js/suivi.js` : santé et bilan. `js/graphiques.js` : graphiques. `js/scanner.js` : caméra et photo.
 - `sw.js` : fonctionnement hors ligne. **Changer `VERSION` à chaque mise en ligne**, sinon les téléphones gardent l'ancienne version. Ajouter à sa liste tout nouveau fichier.
 - En local, le mode hors ligne s'active seulement avec `?sw` dans l'adresse.
 

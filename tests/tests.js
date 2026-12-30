@@ -13,6 +13,8 @@ import { FORMATS, SYNONYMES } from '../js/data/formats.js';
 import { aFinir, ajouterStock, auPlacard, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, deviner, disponible, formatDe, lireQuantite, listeCourses, manquants, ranger, restituer, retirerLigne, suiviBudget } from '../js/domaine/courses.js';
 import { brancherPrix } from '../js/domaine/planning.js';
 import { brancher } from '../js/stockage.js';
+import { annulerPrise, apportsPrises, bilanSemaine, boire, conseilForme, dosesRestantes, dureeNuit, ecartCouchers, mesures, noterCorps, objectifEau, prendre, prevus } from '../js/domaine/suivi.js';
+import { TOUS_REMPLACABLES, remplacements } from '../js/domaine/remplacements.js';
 
 const lignes = [];
 let rates = 0;
@@ -543,6 +545,146 @@ test('Sauvegarde : stock, courses, prix et budget', () => {
   egal([sale.stock, sale.depenses, sale.budget, sale.magasin, sale.courses], [[], [], null, 'mercadona', etatVide().courses]);
   const ancien = lireEtat({ version: 1, profil: profil(), jours: {} });
   egal([ancien.stock, ancien.magasin, ancien.budget], [[], 'mercadona', null]);
+});
+// ---------- Suivi et bilan ----------
+const LUN = '2026-12-21'; // semaine complète avant AUJ
+const whey = (o = {}) => ({ id: 'w', type: 'whey', nom: 'Whey', marque: '', compo: '', dose: 30, unite: 'g', jours: [1, 3, 5], heure: '18:00', kcal: 120, prot: 24, gluc: 3, lip: 1.5, stock: 100, actif: true, debut: LUN, ...o });
+const repere = (e) => () => besoins(e.profil);
+
+test('Eau : repère, sport ajouté, objectif choisi', () => {
+  const e = avec({ profil: profil() });
+  egal(objectifEau(e, []), 2200);
+  vrai(objectifEau(e, [foot]) - objectifEau(e, []) >= 800);
+  e.reglages.eau = 3000;
+  egal([objectifEau(e, []), objectifEau(e, [foot])], [3000, 3900]);
+  boire(e, AUJ, 250, 3000); boire(e, AUJ, 500, 3000);
+  egal(e.suivi[AUJ], { eau: 750, but: 3000 });
+  boire(e, AUJ, -9999, 3000);
+  egal(e.suivi[AUJ], {});
+});
+test('Sommeil : minuit et régularité', () => {
+  egal([dureeNuit({ coucher: '23:30', lever: '07:00' }), dureeNuit({ coucher: '01:00', lever: '08:15' })], [450, 435]);
+  egal(ecartCouchers([{ coucher: '23:50' }, { coucher: '00:10' }]), 10);
+  egal(ecartCouchers([]), null);
+});
+test('Corps : le poids le plus récent sert aux besoins', () => {
+  const e = avec({ profil: profil() });
+  noterCorps(e, AUJ, { poids: 74 });
+  noterCorps(e, '2026-12-01', { poids: 70, ventre: 82 });
+  egal([e.profil.poids, mesures(e, 'poids').map((x) => x.v)], [74, [70, 74]]);
+  noterCorps(e, AUJ, {});
+  egal([e.profil.poids, e.suivi[AUJ].corps], [70, undefined]);
+});
+test('Compléments : jours, stock et apports figés', () => {
+  const c = whey(), e = avec({ profil: profil(), complements: [c] });
+  egal([prevus(e, LUN).length, prevus(e, '2026-12-22').length, prevus(e, '2026-12-14').length], [1, 0, 0]);
+  const p = prendre(e, LUN, c, '18:00');
+  egal([c.stock, dosesRestantes(c), apportsPrises(e, LUN).prot], [70, 2, 24]);
+  c.prot = 10;
+  egal(apportsPrises(e, LUN).prot, 24);
+  prendre(e, LUN, c, '19:00'); prendre(e, LUN, c, '20:00'); const q = prendre(e, LUN, c, '21:00');
+  egal([c.stock, q.pris], [0, 10]);
+  annulerPrise(e, LUN, q.id); annulerPrise(e, LUN, p.id);
+  egal([c.stock, e.suivi[LUN].prises.length], [40, 2]);
+});
+test('Compléments : créatine sans calories, whey comptée dans les repas', () => {
+  const e = avec({ profil: profil() });
+  prendre(e, AUJ, whey({ type: 'creatine', kcal: null, prot: null, gluc: null, lip: null, stock: null }), '08:00');
+  egal(apportsPrises(e, AUJ).kcal, 0);
+  prendre(e, AUJ, whey(), '18:00');
+  const somme = (j) => Object.values(cibles(profil(), j)).reduce((t, c) => t + c.kcal, 0);
+  proche(somme(jour()) - somme(jour({ extra: apportsPrises(e, AUJ) })), 120, 2);
+});
+/** Semaine complète, réglable. */
+function semaineNotee({ g = 790, eau = 2300, nuit = ['23:00', '07:15'], forme = 4, poids = [72, 72], p = {}, jours = 7 } = {}) {
+  const e = avec({ profil: profil(p) });
+  noterCorps(e, ajouterJours(LUN, -3), { poids: poids[0] });
+  for (let i = 0; i < jours; i++) {
+    const cle = ajouterJours(LUN, i);
+    if (g) e.jours[cle] = jour({ repas: [repas({ riz: g * 0.6, poulet: g * 0.45, huileOlive: g * 0.06 }, { mange: true })] });
+    e.suivi[cle] = { eau, but: 2200, nuit: { coucher: nuit[i % 2 && nuit[2] ? 2 : 0], lever: nuit[1], qualite: 4 }, forme: { energie: forme, courbatures: forme, motivation: forme, note: '' } };
+  }
+  noterCorps(e, ajouterJours(LUN, 3), { poids: poids[1] });
+  return e;
+}
+const faire = (e) => bilanSemaine(e, LUN, AUJ, repere(e));
+test('Bilan : une bonne semaine', () => {
+  const b = faire(semaineNotee());
+  egal([b.axes, b.manque, b.nutrition.n, b.sommeil.duree, b.corps.delta], [[], [], 7, 495, 0]);
+  vrai(b.plus.length >= 6, b.plus.join(' | '));
+  return `${b.plus.length} points positifs`;
+});
+test('Bilan : une semaine difficile, trois axes au plus', () => {
+  const b = faire(semaineNotee({ g: 300, eau: 1000, nuit: ['23:00', '05:00', '02:00'], forme: 2, poids: [72, 71.4] }));
+  egal([b.plus, b.axes.length], [[], 3]);
+  vrai(b.axes[0].includes('très en dessous') && b.axes[1].includes('récupères mal'), b.axes.join(' | '));
+});
+test('Bilan : rien n’est conclu sur deux jours', () => {
+  const b = faire(semaineNotee({ jours: 2, eau: 500, forme: 1 }));
+  egal(b.manque, ['repas', 'eau', 'sommeil', 'forme']);
+  egal(b.axes, []);
+  const vide = avec({ profil: profil() }), v = bilanSemaine(vide, LUN, AUJ, repere(vide));
+  egal([v.plus, v.axes, v.nutrition.kcal, v.corps.poids], [[], [], null, null]);
+});
+test('Bilan : la journée en cours ne compte pas pour les repas', () => {
+  const e = avec({ profil: profil(), jours: { [AUJ]: jour({ repas: [repas({ riz: 50 }, { mange: true })] }) } });
+  e.suivi[AUJ] = { eau: 250, but: 2200 };
+  const b = bilanSemaine(e, lundi(AUJ), AUJ, repere(e));
+  egal([b.nutrition.n, b.eau.n, b.enCours, b.finis], [0, 0, true, 2]);
+});
+test('Bilan : le poids se lit selon l’objectif', () => {
+  const dit = (p, poids, mot) => { const b = faire(semaineNotee({ p, poids })); return [...b.plus, ...b.axes].some((t) => t.includes(mot)); };
+  vrai(dit({ objectif: 'perte' }, [72, 71.7], 'baisse à un rythme'));
+  vrai(dit({ objectif: 'perte' }, [72, 70.5], 'baisse vite'));
+  vrai(dit({ objectif: 'masse' }, [72, 72.3], 'monte à un rythme'));
+  // Mineur ou maigre : une perte n'est jamais félicitée.
+  vrai(!dit({ objectif: 'perte', age: 16 }, [72, 71.7], 'baisse à un rythme'));
+  vrai(!dit({ objectif: 'perte', taille: 200 }, [72, 71.7], 'baisse à un rythme'));
+});
+test('Bilan : séances faites, à confirmer, charge en hausse', () => {
+  const e = semaineNotee(), s = (statut, o = {}) => ({ id: `s${Math.random().toString(36).slice(2)}`, occ: null, nom: '', type: 'course', heure: '18:00', duree: 60, intensite: 1, statut, ressenti: null, note: '', exos: [], ...o });
+  e.jours[ajouterJours(LUN, -2)] = jour({ sport: [s('faite', { duree: 30 })] });
+  e.jours[LUN].sport = [s('faite')]; e.jours[ajouterJours(LUN, 2)].sport = [s('faite')]; e.jours[ajouterJours(LUN, 4)].sport = [s('prevue')];
+  const b = faire(e);
+  egal([b.sport.faites, b.sport.total, b.sport.aConfirmer, b.sport.minutes, b.sport.avant.faites], [2, 3, 1, 120, 1]);
+  vrai(b.axes.some((t) => t.includes('charge')) && b.axes.some((t) => t.includes('à confirmer')), b.axes.join(' | '));
+});
+test('Forme : un conseil seulement si elle est basse', () => {
+  const e = avec({ profil: profil() });
+  egal(conseilForme(e, AUJ, AUJ), '');
+  e.suivi[AUJ] = { forme: { energie: 2, courbatures: 2, motivation: null } };
+  vrai(!conseilForme(e, AUJ, AUJ).includes('séance'));
+  e.jours[AUJ] = jour({ sport: [{ ...foot, id: 'a', occ: null, statut: 'prevue', exos: [] }] });
+  vrai(conseilForme(e, AUJ, AUJ).includes('séance'));
+});
+test('Remplacement : aliments connus, quantités et apports proches', () => {
+  for (const a of TOUS_REMPLACABLES) vrai(ALIMENTS[a], a);
+  const items = [{ a: 'poulet', g: 150 }, { a: 'riz', g: 80 }];
+  const l = remplacements(items, 0, profil());
+  egal(l[0].a, 'dinde');
+  for (const x of l) vrai(Math.abs(x.prot) <= 12 && x.g >= 70 && x.g <= 300, `${x.a} ${x.g} g, ${x.prot}`);
+  let pire = 0;
+  for (const c of CATALOGUE) c.items.forEach((_, i) => { for (const x of remplacements(c.items, i, profil())) { vrai(x.g > 0 && Number.isFinite(x.kcal), `${c.id} ${x.a}`); pire = Math.max(pire, Math.abs(x.kcal)); } });
+  vrai(pire <= 200, `${pire} kcal`);
+});
+test('Remplacement : stock d’abord, profil respecté', () => {
+  const items = [{ a: 'poulet', g: 150 }, { a: 'riz', g: 80 }];
+  egal(remplacements(items, 0, profil(), new Map([['cabillaud', 400]]))[0].a, 'cabillaud');
+  egal(remplacements(items, 0, profil(), new Map([['cabillaud', 20]]))[0].enStock, false);
+  egal(remplacements(items, 0, profil({ regime: 'vegan', allergies: ['soja'] })).length, 0);
+  vrai(remplacements([{ a: 'pates', g: 80 }], 0, profil({ allergies: ['gluten'] }), new Map(), 9).every((x) => !ALIMENTS[x.a].all.includes('gluten')));
+  vrai(!remplacements([{ a: 'riz', g: 80 }, { a: 'quinoa', g: 40 }], 0, profil()).some((x) => x.a === 'quinoa'), 'déjà dans le plat');
+});
+test('Sauvegarde : suivi, compléments et réglages', () => {
+  const e = semaineNotee(), c = whey();
+  e.complements = [c]; prendre(e, LUN, c, '18:00');
+  e.reglages = { eau: 2500, verre: 330, nuit: 510 };
+  const l = relire(e);
+  for (const k of ['suivi', 'complements', 'reglages']) egal(l[k], e[k]);
+  const sale = relire({ ...e, suivi: { x: { eau: 5 }, [AUJ]: { eau: 'a', nuit: { coucher: '25:00', lever: '07:00' }, corps: { poids: 5 }, forme: { energie: 9 }, prises: [{ q: 1 }] } }, complements: [{ id: 'a', type: 'zz', nom: 'a', dose: 1 }], reglages: { eau: 1, verre: -3 } });
+  egal([sale.suivi, sale.complements, sale.reglages], [{}, [], { eau: null, verre: 250, nuit: 480 }]);
+  const ancien = lireEtat({ version: 1, profil: profil(), jours: {} });
+  egal([ancien.suivi, ancien.complements, ancien.reglages.nuit], [{}, [], 480]);
 });
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
   const sw = await (await fetch('../sw.js')).text(), vus = new Set();

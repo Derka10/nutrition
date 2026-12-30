@@ -73,7 +73,7 @@ export function cibles(profil, jour, fixes = []) {
     poids[apres] += e * 0.4;
     for (const c of creneaux) poids[c] += e * (0.6 - autour) / creneaux.length;
   }
-  const pris = additionner(fixes.map((r) => apports(r.items)));
+  const pris = additionner([...fixes.map((r) => apports(r.items)), ...(jour.extra ? [jour.extra] : [])]);
   const libres = creneaux.filter((c) => !fixes.some((r) => r.creneau === c));
   const total = libres.reduce((t, c) => t + poids[c], 0) || 1;
   const reste = Math.max(b.kcal - pris.kcal, 0), resteProt = Math.max(b.prot - pris.prot, 0);
@@ -186,7 +186,7 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
     const listes = Object.entries(cible).map(([c, ci]) => ({
       creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris, stock: options.stock }),
     }));
-    return { fixes, besoin: besoins(profil, jour.sport), listes };
+    return { fixes, extra: jour.extra ? [jour.extra] : [], besoin: besoins(profil, jour.sport), listes };
   });
   const manques = plans.flatMap((p, jour) => p.listes.filter((l) => !l.choix.length).map((l) => ({ jour, creneau: l.creneau })));
 
@@ -216,7 +216,7 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
         pris.push(c);
         jour.push({ creneau: l.creneau, c });
       }
-      const t = additionner([...p.fixes.map((r) => apports(r.items)), ...jour.map((x) => x.c.n)]);
+      const t = additionner([...p.extra, ...p.fixes.map((r) => apports(r.items)), ...jour.map((x) => x.c.n)]);
       note -= Math.abs(t.kcal - p.besoin.kcal) / p.besoin.kcal * 250;
       note -= Math.max(0, 1 - t.prot / p.besoin.prot) * 200;
       note -= Math.max(0, t.prot / p.besoin.prot - 1.3) * 120;

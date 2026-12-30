@@ -1,15 +1,18 @@
 import { ALIMENTS, ALLERGENES } from './data/aliments.js';
 import { ACTIVITES, OBJECTIFS, besoins } from './domaine/besoins.js';
-import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, coutComplet, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
+import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, coutComplet, famille, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
 import { CATALOGUE, CRENEAUX, ORDRE, RECETTE, candidats, cibles, composer, creneauxDuJour, nouvelId, raisons, repasDepuis, tempsPour, trier } from './domaine/planning.js';
 import { codeValide, normaliser } from './domaine/codebarres.js';
 import { chercherProduit, idProduit, incoherent, lireProduit, produitVide, valeursManquantes } from './domaine/produits.js';
 import { budgetPour, chercherAliments, deviner, manquants, sansAccent } from './domaine/courses.js';
 import { RAYONS } from './data/formats.js';
+import { apportsPrises, noterCorps } from './domaine/suivi.js';
+import { remplacements } from './domaine/remplacements.js';
 import { comptees, conseils, seancesDuJour } from './domaine/sport.js';
 import { demarrerScan, scannerPhoto } from './scanner.js';
 import { creerCourses } from './courses.js';
 import { creerSport } from './sport.js';
+import { creerSuivi } from './suivi.js';
 import { ajouterJours, charger, cleDate, ecartJours, effacer, enregistrer, erreursProfil, brancher, etatVide, lireEtat } from './stockage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,7 +23,7 @@ const nombre = (x) => { const v = String(x).trim().replace(',', '.'); return v =
 
 let etat = charger();
 const ui = {
-  onglet: 'accueil', plats: 'idees', decalage: 0, jourJournal: 0, biblio: 'recettes', edition: !etat.profil, refuses: [],
+  onglet: 'accueil', plats: 'idees', decalage: 0, jourJournal: 0, journal: 'repas', biblio: 'recettes', edition: !etat.profil, refuses: [],
   idee: { creneau: null, cat: '', page: 0 },
   filtres: { q: '', temps: '', type: '', cat: '', cuisine: '', objectif: '', budget: '', diff: '', favoris: false },
 };
@@ -37,7 +40,7 @@ const TEMPS = [5, 10, 15, 30, 45, 60];
 const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ['sport', 'courses'].includes(ui.onglet) ? 0 : ui.decalage);
 const jourVide = () => ({ sport: [], temps: {}, repas: [] });
 /** Jour à lire : `sport` contient les séances qui comptent, récurrentes comprises. Pour écrire, passer par jourEcrit. */
-const jour = (cle = cleActive()) => ({ ...(etat.jours[cle] || jourVide()), sport: comptees(etat, cle, cleDate()) });
+const jour = (cle = cleActive()) => ({ ...(etat.jours[cle] || jourVide()), sport: comptees(etat, cle, cleDate()), extra: apportsPrises(etat, cle) });
 const jourEcrit = (cle = cleActive()) => (etat.jours[cle] ||= jourVide());
 
 function recents(cle) {
@@ -94,7 +97,7 @@ const ICONES = {
 function rendre() {
   const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, sport: sport.vue, courses: courses.vue, recettes: vueRecettes, profil: vueProfil };
   $('#vue').innerHTML = ui.edition ? vueFormulaire() : vues[ui.onglet]();
-  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['recettes', 'Plats'], ['journal', 'Journal'], ['sport', 'Sport'], ['courses', 'Courses'], ['profil', 'Profil']]
+  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['recettes', 'Plats'], ['journal', 'Suivi'], ['sport', 'Sport'], ['courses', 'Courses'], ['profil', 'Profil']]
     .map(([k, nom]) => `<button data-act="${k === 'recettes' ? 'plats' : 'onglet'}" data-v="${k === 'recettes' ? '' : k}" ${ui.onglet === k || (k === 'recettes' && ui.onglet === 'idees') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
   if (feuille) rendreFeuille();
 }
@@ -130,19 +133,21 @@ function ligneRepas(r, cochable) {
 }
 
 /** Anneau et macros. Dès qu'un repas est mangé, le plein montre le mangé et le pâle ce qui reste prévu. */
-function carteApports(repas, b, bas = '') {
-  const manges = repas.filter((r) => r.mange), prevu = bilan(repas);
-  const suivi = manges.length > 0 || ui.onglet === 'journal', t = suivi ? bilan(manges) : prevu;
+function carteApports(repas, b, bas = '', extra = null) {
+  const plus = extra?.kcal ? [extra] : [], total = (l) => additionner([bilan(l), ...plus]);
+  const manges = repas.filter((r) => r.mange), prevu = total(repas);
+  const mange = manges.length > 0 || ui.onglet === 'journal', t = mange ? total(manges) : prevu;
   const tour = 2 * Math.PI * 52, pc = (x, k) => Math.min(x[k] / (b[k] || 1), 1);
   const arc = (classe, part) => (part > 0 ? `<circle class="${classe}" cx="62" cy="62" r="52" stroke-dasharray="${tour}" stroke-dashoffset="${tour * (1 - part)}"/>` : '');
   const macro = (nom, k) => `<div class="macro nb"><div class="ligne entre"><span>${nom}</span><span><b>${n0(t[k])}</b> / ${n0(b[k])} g</span></div><div class="jauge" style="--c:var(--${k})"><i class="prevu" style="width:${pc(prevu, k) * 100}%"></i><i style="width:${pc(t, k) * 100}%"></i></div></div>`;
   const reste = repas.length - manges.length;
-  return `<section class="carte" aria-label="${suivi ? 'Apports mangés' : 'Apports prévus'}">
+  return `<section class="carte" aria-label="${mange ? 'Apports mangés' : 'Apports prévus'}">
     <div class="energie">
-      <div class="anneau nb"><svg viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="52"/>${suivi ? arc('prevu', pc(prevu, 'kcal')) : ''}${arc('plein', pc(t, 'kcal'))}</svg><div><b>${n0(t.kcal)}</b><span>kcal ${suivi ? 'mangées' : 'prévues'}</span><span>sur ${n0(b.kcal)}</span></div></div>
+      <div class="anneau nb"><svg viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="52"/>${mange ? arc('prevu', pc(prevu, 'kcal')) : ''}${arc('plein', pc(t, 'kcal'))}</svg><div><b>${n0(t.kcal)}</b><span>kcal ${mange ? 'mangées' : 'prévues'}</span><span>sur ${n0(b.kcal)}</span></div></div>
       <div class="macros">${macro('Protéines', 'prot')}${macro('Glucides', 'gluc')}${macro('Lipides', 'lip')}</div>
     </div>
-    ${suivi && reste ? `<p class="petit nb">Avec ${reste > 1 ? `les ${reste} repas encore prévus` : 'le repas encore prévu'} : ${resume(prevu)}.</p>` : ''}
+    ${mange && reste ? `<p class="petit nb">Avec ${reste > 1 ? `les ${reste} repas encore prévus` : 'le repas encore prévu'} : ${resume(prevu)}.</p>` : ''}
+    ${plus.length ? `<p class="petit nb">Dont ${resume(extra)} par tes compléments.</p>` : ''}
     ${bas ? `<p class="petit">${bas}</p>` : ''}
   </section>`;
 }
@@ -150,7 +155,7 @@ function carteApports(repas, b, bas = '') {
 // ---------- Accueil ----------
 function vueAccueil() {
   const cle = cleActive(), j = jour(cle), b = besoins(etat.profil, j.sport);
-  const t = bilan(j.repas), seances = seancesDuJour(etat, cle), conseil = conseils(etat.profil, j.sport, jour(ajouterJours(cle, -1)).sport);
+  const t = additionner([bilan(j.repas), j.extra]), seances = seancesDuJour(etat, cle), conseil = conseils(etat.profil, j.sport, jour(ajouterJours(cle, -1)).sport);
   const creneaux = ORDRE.filter((c) => creneauxDuJour(etat.profil, j).includes(c) || j.repas.some((r) => r.creneau === c));
   const complet = creneauxDuJour(etat.profil, j).every((c) => j.repas.some((r) => r.creneau === c));
   const ecart = (t.kcal - b.kcal) / b.kcal;
@@ -162,7 +167,7 @@ function vueAccueil() {
   return `
   <header class="entete"><p class="petit">${dateLongue(cle)}</p><h1>Au menu</h1></header>
   ${choixJour()}
-  ${carteApports(j.repas, b, `${b.sport ? `Dont ${n0(b.sport)} kcal pour ton sport. ` : ''}Repère d’eau : ${b.eau.toLocaleString('fr-FR')} l. Ce sont des estimations.`)}
+  ${carteApports(j.repas, b, `${b.sport ? `Dont ${n0(b.sport)} kcal pour ton sport. ` : ''}Repère d’eau : ${b.eau.toLocaleString('fr-FR')} l. Ce sont des estimations.`, j.extra)}
   <section class="carte">
     <div class="ligne entre"><h2>Sport et temps</h2><button class="lien" data-act="journee">Modifier</button></div>
     ${seances.length ? `<div class="liste">${seances.map((s) => sport.ligneSeance(cle, s)).join('')}</div>` : '<p>Repos, aucune séance prévue.</p>'}
@@ -170,7 +175,7 @@ function vueAccueil() {
     ${ui.decalage === 0 && sport.prochaine() ? `<p class="petit">${sport.prochaine()}</p>` : ''}
     ${ui.decalage === 0 && sport.aConfirmer() ? `<button class="lien" style="text-align:left" data-act="onglet" data-v="sport">${sport.aConfirmer()} séance${sport.aConfirmer() > 1 ? 's' : ''} à confirmer</button>` : ''}
   </section>
-  ${ui.decalage === 0 ? courses.note() : ''}
+  ${ui.decalage === 0 ? courses.note() + suivi.accueil() : ''}
   ${note ? `<div class="note" role="status">${note}<button class="lien" data-act="composer" data-v="1">Réadapter les plats</button></div>` : ''}
   <section class="carte">
     <h2>Repas</h2>
@@ -292,8 +297,19 @@ function ficheRecette(id, items, creneau) {
 
 // ---------- Repas prévu ----------
 const trouverRepas = (id) => jour().repas.find((r) => r.id === id);
-function ficheRepas(id) {
-  let modifier = false, remplacer = false;
+const remplacables = (r, i) => remplacements(r.items, i, etat.profil, courses.stock()?.dispo);
+function feuilleEchange(id, i) {
+  const r = trouverRepas(id), { a, g } = r.items[i], liste = remplacables(r, i), ecart = (x, u) => `${Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '±'}${n0(Math.abs(x))} ${u}`;
+  const f = () => `${titreFeuille(`Remplacer : ${ALIMENTS[a].nom}`, `${mesurePrecise(a, g)} dans ${esc(r.nom)}`)}
+  <section class="carte"><div class="liste">${liste.map((x, k) => `<div class="ligne article"><button class="texte" data-act="echange" data-v="${k}"><strong>${esc(ALIMENTS[x.a].nom)}, ${mesurePrecise(x.a, x.g)}</strong><span class="petit nb">${x.enStock ? 'En stock · ' : ''}${ecart(x.kcal, 'kcal')} · ${ecart(x.prot, 'g de protéines')}${Math.abs(x.prix) >= 0.1 ? ` · ${euros(Math.abs(x.prix))} de ${x.prix > 0 ? 'plus' : 'moins'} environ` : ''}</span></button></div>`).join('')}</div>
+    <p class="petit">Quantités calculées pour garder des apports proches. Allergies et préférences respectées.</p></section>
+  <button class="btn second" data-act="echange-retour">Garder ${esc(ALIMENTS[a].nom.toLowerCase())}</button>`;
+  f.id = id;
+  f.choisir = (k) => { r.items[i] = { a: liste[k].a, g: liste[k].g }; r.garde = true; courses.accorder(r); sauver(); rendre(); ficheRepas(id); dire('Ingrédient remplacé, apports recalculés'); };
+  ouvrir(f);
+}
+function ficheRepas(id, modifier = false) {
+  let remplacer = false;
   const f = () => {
     const r = trouverRepas(id);
     if (!r) return titreFeuille('Repas supprimé');
@@ -312,8 +328,9 @@ function ficheRepas(id) {
     <div class="puces">${r.mange ? '' : `<button class="puce" data-act="remplacer" ${pression(remplacer)}>Remplacer</button>${rec ? `<button class="puce" data-act="garder" ${pression(r.garde)}>${r.garde ? 'Gardé' : 'Garder ce plat'}</button>` : ''}`}<button class="puce" data-act="vers-modele">Enregistrer dans mes repas</button><button class="puce" data-act="supprimer-repas">Supprimer</button></div>
     ${autres}
     <section class="carte"><div class="ligne entre"><h3>Ingrédients</h3><button class="lien" data-act="modifier">${modifier ? 'Terminer' : 'Modifier'}</button></div>
-      ${modifier ? `<ul class="ingredients">${r.items.map(({ a, g }, i) => `<li><span>${esc(ALIMENTS[a].nom)}</span><span class="ligne"><input type="text" inputmode="numeric" value="${g}" data-chg="quantite" data-v="${i}" aria-label="Quantité de ${esc(ALIMENTS[a].nom)} en ${ALIMENTS[a].ml ? 'ml' : 'g'}">${ALIMENTS[a].ml ? 'ml' : 'g'}<button class="rond" data-act="oter-ingredient" data-v="${i}" aria-label="Retirer ${esc(ALIMENTS[a].nom)}">✕</button></span></li>`).join('')}</ul>
+      ${modifier ? `<ul class="ingredients">${r.items.map(({ a, g }, i) => `<li><span>${esc(ALIMENTS[a].nom)}${remplacables(r, i).length ? `<br><button class="lien fin" data-act="echanger" data-v="${i}" aria-label="Remplacer ${esc(ALIMENTS[a].nom)}">Remplacer</button>` : ''}</span><span class="ligne"><input type="text" inputmode="numeric" value="${g}" data-chg="quantite" data-v="${i}" aria-label="Quantité de ${esc(ALIMENTS[a].nom)} en ${ALIMENTS[a].ml ? 'ml' : 'g'}">${ALIMENTS[a].ml ? 'ml' : 'g'}<button class="rond" data-act="oter-ingredient" data-v="${i}" aria-label="Retirer ${esc(ALIMENTS[a].nom)}">✕</button></span></li>`).join('')}</ul>
       <label class="champ">Ajouter un ingrédient<select data-chg="ajouter-ingredient">${optionsAliments(true)}</select></label>` : `${listeIngredients(r.items)}${infos(r.items)}`}</section>
+    ${rec && RECETTE[r.recette].items.some((x) => !r.items.some((y) => famille(y.a) === x.a)) ? '<p class="petit">Tu as changé des ingrédients : la préparation reste celle de la recette d’origine. Adapte les temps de cuisson.</p>' : ''}
     ${rec ? etapes(rec) : ''}`;
   };
   f.id = id;
@@ -471,18 +488,21 @@ function ficheProduit(source, brouillon = null, message = '') {
 
 // ---------- Journal ----------
 function vueJournal() {
+  const parties = `<div class="segments">${[['repas', 'Repas'], ['sante', 'Santé'], ['bilan', 'Bilan']].map(([k, t]) => `<button data-act="journal-partie" data-v="${k}" ${pression(ui.journal === k)}>${t}</button>`).join('')}</div>`;
+  if (ui.journal === 'bilan') return `<header class="entete"><h1>Bilan</h1></header>${parties}${suivi.bilan()}`;
   const cle = cleActive(), j = jour(cle), b = objectifDu(cle), auj = ui.jourJournal === 0;
   const manges = j.repas.filter((r) => r.mange), prevus = j.repas.filter((r) => !r.mange);
   const semaine = Array.from({ length: 7 }, (_, i) => -i).map((d) => {
-    const c = ajouterJours(cleDate(), d), l = jour(c).repas.filter((r) => r.mange);
-    return { d, c, n: l.length, t: bilan(l), o: objectifDu(c) };
+    const c = ajouterJours(cleDate(), d), x = jour(c), l = x.repas.filter((r) => r.mange);
+    return { d, c, n: l.length, t: additionner([bilan(l), x.extra]), o: objectifDu(c) };
   });
   const notes = semaine.filter((x) => x.n && x.d < 0);
   const [a, m, jj] = cle.split('-').map(Number), titre = auj ? 'Aujourd’hui' : ui.jourJournal === -1 ? 'Hier' : new Date(a, m - 1, jj).toLocaleDateString('fr-FR', { weekday: 'long' });
   return `
   <header class="ligne entre"><div class="entete"><p class="petit">${dateLongue(cle)}</p><h1 style="text-transform:capitalize">${titre}</h1></div>
     <div class="ligne"><button class="rond" data-act="journal-aller" data-v="${ui.jourJournal - 1}" aria-label="Jour précédent">‹</button><button class="rond" data-act="journal-aller" data-v="${ui.jourJournal + 1}" aria-label="Jour suivant" ${auj ? 'disabled' : ''}>›</button></div></header>
-  ${carteApports(j.repas, b)}
+  ${parties}
+  ${ui.journal === 'sante' ? suivi.sante(cle) : `${carteApports(j.repas, b, '', j.extra)}
   ${seancesDuJour(etat, cle).length ? `<section class="carte"><h2>Sport</h2><div class="liste">${seancesDuJour(etat, cle).map((s) => sport.ligneSeance(cle, s)).join('')}</div></section>` : ''}
   <section class="carte"><h2>Mangé</h2>
     ${manges.length ? `<div class="liste">${manges.map((r) => `<div><p class="petit">${CRENEAUX[r.creneau].nom}</p>${ligneRepas(r, true)}</div>`).join('')}</div>` : '<p class="petit">Rien de noté ce jour-là. Coche un repas prévu ou ajoute ce que tu as mangé.</p>'}
@@ -490,7 +510,7 @@ function vueJournal() {
     <button class="btn second" data-act="scanner">Scanner un produit</button></section>
   ${prevus.length ? `<section class="carte"><h2>Prévu, pas encore noté</h2><p class="petit">Coche si tu l’as mangé. Ouvre-le d’abord pour corriger les quantités.</p><div class="liste">${prevus.map((r) => `<div><p class="petit">${CRENEAUX[r.creneau].nom}</p>${ligneRepas(r, true)}</div>`).join('')}</div></section>` : ''}
   <section class="carte"><h2>Sept derniers jours</h2><div class="liste">${semaine.map((x) => `<button class="semaine nb" data-act="journal-aller" data-v="${x.d}"><span class="ligne entre"><span>${x.d === 0 ? 'Aujourd’hui' : x.d === -1 ? 'Hier' : dateLongue(x.c)}</span><span>${x.n ? `<b>${n0(x.t.kcal)}</b> / ${n0(x.o.kcal)} kcal` : 'Non noté'}</span></span><span class="jauge" style="--c:var(--accent)"><i style="width:${x.n ? Math.min(x.t.kcal / x.o.kcal * 100, 100) : 0}%"></i></span></button>`).join('')}</div>
-    ${notes.length ? `<p class="petit nb">Moyenne des jours notés, hors aujourd’hui : ${n0(notes.reduce((s, x) => s + x.t.kcal, 0) / notes.length)} kcal et ${n0(notes.reduce((s, x) => s + x.t.prot, 0) / notes.length)} g de protéines.</p>` : ''}</section>`;
+    ${notes.length ? `<p class="petit nb">Moyenne des jours notés, hors aujourd’hui : ${n0(notes.reduce((s, x) => s + x.t.kcal, 0) / notes.length)} kcal et ${n0(notes.reduce((s, x) => s + x.t.prot, 0) / notes.length)} g de protéines.</p>` : ''}</section>`}`;
 }
 
 // ---------- Mes repas ----------
@@ -595,6 +615,7 @@ async function exporter() {
 
 const sport = creerSport({ etat: () => etat, feuille: () => feuille, esc, n0, nombre, options, pression, titreFeuille, dateLongue, lignePlat, sansAccent, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer });
 const courses = creerCourses({ etat: () => etat, feuille: () => feuille, esc, nombre, euros, options, pression, titreFeuille, dateLongue, lignePlat, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer, aller: (v) => { ui.onglet = v; rendre(); scrollTo(0, 0); } });
+const suivi = creerSuivi({ etat: () => etat, feuille: () => feuille, esc, n0, nombre, options, pression, titreFeuille, dateLongue, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer, objectifDu, aller: (v) => { ui.onglet = 'journal'; ui.journal = v; ui.jourJournal = 0; rendre(); scrollTo(0, 0); } });
 
 // ---------- Actions ----------
 const actions = {
@@ -653,6 +674,7 @@ const actions = {
   },
   'modele-utiliser': () => { const b = feuille.brouillon; ui.decalage = 0; editeur(brouillonRepas({ nom: b.nom, items: copier(b.items) })); },
   'modele-supprimer': () => { const { id, nom } = feuille.brouillon; confirmer('Supprimer ce repas ?', `« ${esc(nom)} » disparaîtra de tes repas enregistrés. Ton journal ne change pas.`, 'Supprimer', () => { etat.modeles = etat.modeles.filter((m) => m.id !== id); sauver(); fermer(); rendre(); }); },
+  'journal-partie': ({ v }) => { ui.journal = v; rendre(); scrollTo(0, 0); },
   'journal-aller': ({ v }) => { ui.jourJournal = Math.min(0, +v); rendre(); scrollTo(0, 0); },
   scanner: () => feuilleScan(feuille?.brouillon || null),
   'scan-retour': () => editeur(feuille.brouillon),
@@ -688,6 +710,9 @@ const actions = {
     mettreAuMenu(id, v, items);
   },
   repas: ({ id }) => ficheRepas(id),
+  echanger: ({ v }) => feuilleEchange(feuille.id, +v),
+  echange: ({ v }) => feuille.choisir(+v),
+  'echange-retour': () => ficheRepas(feuille.id, true),
   modifier: () => { feuille.basculer('modifier'); rendreFeuille(); },
   remplacer: () => { feuille.basculer('remplacer'); rendreFeuille(); },
   garder: () => { const r = trouverRepas(feuille.id); r.garde = !r.garde; sauver(); rendre(); },
@@ -708,10 +733,11 @@ const actions = {
   annuler: () => { ui.edition = false; rendre(); scrollTo(0, 0); },
   accepter: ({ id }) => { ui.refuses = ui.refuses.filter((a) => a !== id); $('#refuses').innerHTML = pucesRefuses(); },
   exporter,
-  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances, ton stock et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancher(etat); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
+  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances, ton suivi, ton stock et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancher(etat); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
   confirmer: () => feuille.suite(),
   ...sport.actions,
   ...courses.actions,
+  ...suivi.actions,
 };
 
 const quantite = (el) => { const g = Math.round(nombre(el.value)); if (g >= 1 && g <= 5000) return g; dire('Indique une quantité entre 1 et 5000.'); return null; };
@@ -719,6 +745,7 @@ const portionUsuelle = (a) => { const u = Object.values(ALIMENTS[a].u); return u
 const changements = {
   ...sport.changements,
   ...courses.changements,
+  ...suivi.changements,
   'temps-jour': (el) => { jourEcrit().temps[el.dataset.v] = +el.value; sauver(); rendre(); },
   quantite: (el) => { const g = quantite(el), r = trouverRepas(feuille.id); if (g) { r.items[+el.dataset.v].g = g; r.garde = true; courses.accorder(r); sauver(); } rendre(); },
   'ajouter-ingredient': (el) => { if (!el.value) return; const r = trouverRepas(feuille.id); r.items.push({ a: el.value, g: portionUsuelle(el.value) }); r.garde = true; courses.accorder(r); sauver(); rendre(); },
@@ -751,6 +778,7 @@ const changements = {
 const formulaires = {
   ...sport.formulaires,
   ...courses.formulaires,
+  ...suivi.formulaires,
   code: (d) => {
     const code = d.get('code').replace(/\D/g, '');
     if (!codeValide(code)) return dire('Ce code n’est pas valable. Il a 8, 12 ou 13 chiffres.');
@@ -765,8 +793,10 @@ const formulaires = {
     for (const k of ['sexe', 'objectif', 'activite', 'regime', 'budget']) p[k] = d.get(k);
     p.allergies = d.getAll('allergies'); p.refuses = [...ui.refuses]; p.collation = d.has('collation');
     p.temps = Object.fromEntries(ORDRE.map((c) => [c, +d.get(`temps-${c}`)]));
-    const premier = !etat.profil;
-    etat.profil = p; ui.edition = false;
+    const premier = !etat.profil, pese = premier || etat.profil.poids !== p.poids;
+    etat.profil = p;
+    // Un poids changé ici est une pesée du jour : il entre dans la courbe.
+    if (pese) noterCorps(etat, cleDate(), { ...etat.suivi[cleDate()]?.corps, poids: p.poids }); ui.edition = false;
     if (premier) ui.onglet = 'accueil';
     sauver(); rendre(); scrollTo(0, 0);
     navigator.storage?.persist?.();

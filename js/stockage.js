@@ -6,15 +6,17 @@ import { REGIMES } from './domaine/cuisine.js';
 import { PERIODES } from './domaine/courses.js';
 import { ajouterJours, cleDate, dateValide, ecartJours } from './domaine/dates.js';
 import { brancherProduits, idProduit, lireProduit } from './domaine/produits.js';
+import { COMPLEMENTS, FORME, MACROS, MESURES_CORPS, UNITES, reglagesVides } from './domaine/suivi.js';
 import { CRENEAUX, RECETTE, brancherPrix, nouvelId } from './domaine/planning.js';
 
 const CLE = 'nutrition.v1';
-// Les lots 2 à 4 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
+// Les lots 2 à 5 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
 export const VERSION = 1;
 export const etatVide = () => ({
   version: VERSION, profil: null, jours: {}, favoris: [], modeles: [], produits: {}, seances: [], exercices: {}, brouillon: null,
   stock: [], courses: { periode: 2, choix: {}, manuels: [], retires: {} },
   magasins: [{ id: 'mercadona', nom: 'Mercadona' }], magasin: 'mercadona', prix: {}, budget: null, depenses: [],
+  suivi: {}, complements: [], reglages: reglagesVides(),
 });
 
 export { ajouterJours, cleDate, ecartJours };
@@ -129,6 +131,31 @@ function lireArgent(brut, etat, connu) {
     .map((d) => ({ id: lireId(d.id) || nouvelId(), le: d.le, montant: arrondi(d.montant), magasin: texte(d.magasin, 40), estime: !!d.estime }));
 }
 
+// ---------- Suivi ----------
+function lireComplement(c) {
+  if (!c || !lireId(c.id) || !dans(c.type, COMPLEMENTS) || !texte(c.nom, 60).trim() || !entre(c.dose, 0.01, 1000)) return null;
+  return {
+    id: c.id, type: c.type, nom: texte(c.nom, 60).trim(), marque: texte(c.marque, 60), compo: texte(c.compo, 500), dose: c.dose,
+    unite: UNITES.includes(c.unite) ? c.unite : 'dose', jours: [1, 2, 3, 4, 5, 6, 7].filter((d) => Array.isArray(c.jours) && c.jours.includes(d)),
+    heure: HEURE.test(c.heure) ? c.heure : '', ...Object.fromEntries(MACROS.map((k) => [k, entre(c[k], 0, 2000) ? c[k] : null])),
+    stock: entre(c.stock, 0, 100000) ? c.stock : null, actif: c.actif !== false, debut: dateValide(c.debut) ? c.debut : cleDate(),
+  };
+}
+function lireSuivi(s) {
+  const res = {};
+  if (entre(s.eau, 1, 15000)) { res.eau = s.eau; res.but = entre(s.but, 300, 15000) ? s.but : 2000; }
+  if (s.nuit && HEURE.test(s.nuit.coucher) && HEURE.test(s.nuit.lever) && s.nuit.coucher !== s.nuit.lever) res.nuit = { coucher: s.nuit.coucher, lever: s.nuit.lever, qualite: lireRessenti(s.nuit.qualite) };
+  if (s.forme && Object.keys(FORME).some((k) => lireRessenti(s.forme[k]))) res.forme = { ...Object.fromEntries(Object.keys(FORME).map((k) => [k, lireRessenti(s.forme[k])])), note: texte(s.forme.note, 300) };
+  const corps = Object.entries(MESURES_CORPS).filter(([k, [, , min, max]]) => entre(s.corps?.[k], min, max)).map(([k]) => [k, s.corps[k]]);
+  if (corps.length) res.corps = Object.fromEntries(corps);
+  const prises = (Array.isArray(s.prises) ? s.prises : []).filter((p) => p && texte(p.nom, 60).trim() && entre(p.q, 0.01, 100000)).map((p) => ({
+    id: lireId(p.id) || nouvelId(), c: lireId(p.c), nom: texte(p.nom, 60), q: p.q, unite: UNITES.includes(p.unite) ? p.unite : 'dose',
+    heure: HEURE.test(p.heure) ? p.heure : '12:00', pris: entre(p.pris, 0, 100000) ? p.pris : 0, ...Object.fromEntries(MACROS.map((k) => [k, entre(p[k], 0, 20000) ? p[k] : null])),
+  }));
+  if (prises.length) res.prises = prises;
+  return res;
+}
+
 function lireJour(j, connu, exo) {
   const temps = {};
   for (const c in CRENEAUX) if (entre(j.temps?.[c], 1, 240)) temps[c] = j.temps[c];
@@ -168,6 +195,13 @@ export function lireEtat(brut) {
   etat.stock = (Array.isArray(brut.stock) ? brut.stock : []).map((l) => lireLot(l, connu)).filter(Boolean);
   etat.courses = lireCourses(brut.courses, connu);
   lireArgent(brut, etat, connu);
+  for (const [cle, s] of Object.entries(brut.suivi || {})) {
+    const lu = dateValide(cle) && s ? lireSuivi(s) : {};
+    if (Object.keys(lu).length) etat.suivi[cle] = lu;
+  }
+  etat.complements = (Array.isArray(brut.complements) ? brut.complements : []).map(lireComplement).filter(Boolean);
+  const r = brut.reglages || {};
+  etat.reglages = { eau: entre(r.eau, 500, 5000) ? r.eau : null, verre: entre(r.verre, 50, 2000) ? r.verre : 250, nuit: entre(r.nuit, 300, 720) ? r.nuit : 480 };
   etat.modeles = (Array.isArray(brut.modeles) ? brut.modeles : []).filter((m) => m && typeof m === 'object')
     .map((m) => ({ id: nouvelId(), nom: String(m.nom || 'Mon repas').slice(0, 80), favori: !!m.favori, items: lireItems(m.items, connu) }))
     .filter((m) => m.items.length);
