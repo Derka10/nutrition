@@ -1,22 +1,26 @@
 // Données enregistrées uniquement sur l'appareil. Export et import en JSON.
 import { ALIMENTS, ALLERGENES } from './data/aliments.js';
 import { CHAMPS, EXERCICES, GROUPES, MODES } from './data/exercices.js';
+import { TYPES_AGENDA } from './domaine/agenda.js';
 import { ACTIVITES, OBJECTIFS, SPORTS } from './domaine/besoins.js';
 import { REGIMES } from './domaine/cuisine.js';
 import { PERIODES } from './domaine/courses.js';
 import { ajouterJours, cleDate, dateValide, ecartJours } from './domaine/dates.js';
+import { RAPPELS, rappelsVides } from './domaine/rappels.js';
+import { AJUST_MAX } from './domaine/tendance.js';
 import { brancherProduits, idProduit, lireProduit } from './domaine/produits.js';
 import { COMPLEMENTS, FORME, MACROS, MESURES_CORPS, UNITES, reglagesVides } from './domaine/suivi.js';
 import { CRENEAUX, RECETTE, brancherPrix, nouvelId } from './domaine/planning.js';
 
 const CLE = 'nutrition.v1';
-// Les lots 2 à 5 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
+// Les lots 2 à 6 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
 export const VERSION = 1;
 export const etatVide = () => ({
   version: VERSION, profil: null, jours: {}, favoris: [], modeles: [], produits: {}, seances: [], exercices: {}, brouillon: null,
   stock: [], courses: { periode: 2, choix: {}, manuels: [], retires: {} },
   magasins: [{ id: 'mercadona', nom: 'Mercadona' }], magasin: 'mercadona', prix: {}, budget: null, depenses: [],
   suivi: {}, complements: [], reglages: reglagesVides(),
+  agenda: [], agendas: [], rappels: rappelsVides(),
 });
 
 export { ajouterJours, cleDate, ecartJours };
@@ -47,6 +51,7 @@ function lireProfil(p) {
     refuses: (p.refuses || []).filter((a) => dans(a, ALIMENTS) && !ALIMENTS[a].produit),
     budget: ['eco', 'moyen', 'proteine', 'libre'].includes(p.budget) ? p.budget : 'moyen',
     collation: p.collation !== false, temps,
+    ...(entre(p.ajust, -AJUST_MAX, AJUST_MAX) && p.ajust && { ajust: Math.round(p.ajust) }), ...(dateValide(p.ajustLe) && { ajustLe: p.ajustLe }),
   };
 }
 
@@ -156,6 +161,25 @@ function lireSuivi(s) {
   return res;
 }
 
+// ---------- Agenda et rappels ----------
+function lireEvenement(e, sources) {
+  if (!e || !texte(e.titre, 80).trim() || !HEURE.test(e.debut) || !HEURE.test(e.fin) || e.fin <= e.debut || (e.source && !sources.has(e.source))) return null;
+  const jours = [1, 2, 3, 4, 5, 6, 7].filter((d) => Array.isArray(e.jours) && e.jours.includes(d)), date = dateValide(e.date) ? e.date : null;
+  if (!date && !jours.length) return null;
+  const du = date || (dateValide(e.du) ? e.du : cleDate());
+  return {
+    id: lireId(e.id) || nouvelId(), titre: texte(e.titre, 80).trim(), type: dans(e.type, TYPES_AGENDA) ? e.type : 'autre', date, jours: date ? [] : jours, du,
+    au: !date && dateValide(e.au) && e.au >= du ? e.au : null, sauf: (Array.isArray(e.sauf) ? e.sauf : []).filter(dateValide), debut: e.debut, fin: e.fin, source: e.source || null,
+  };
+}
+function lireRappels(r) {
+  const res = rappelsVides();
+  if (!r || typeof r !== 'object') return res;
+  res.types = Object.keys(RAPPELS).filter((k) => Array.isArray(r.types) && r.types.includes(k));
+  for (const k in res.heures) if (HEURE.test(r.heures?.[k])) res.heures[k] = r.heures[k];
+  return res;
+}
+
 function lireJour(j, connu, exo) {
   const temps = {};
   for (const c in CRENEAUX) if (entre(j.temps?.[c], 1, 240)) temps[c] = j.temps[c];
@@ -202,6 +226,12 @@ export function lireEtat(brut) {
   etat.complements = (Array.isArray(brut.complements) ? brut.complements : []).map(lireComplement).filter(Boolean);
   const r = brut.reglages || {};
   etat.reglages = { eau: entre(r.eau, 500, 5000) ? r.eau : null, verre: entre(r.verre, 50, 2000) ? r.verre : 250, nuit: entre(r.nuit, 300, 720) ? r.nuit : 480 };
+  etat.agendas = (Array.isArray(brut.agendas) ? brut.agendas : []).filter((a) => a && lireId(a.id) && texte(a.nom, 60).trim())
+    .map((a) => ({ id: a.id, nom: texte(a.nom, 60).trim(), type: dans(a.type, TYPES_AGENDA) ? a.type : 'autre', actif: a.actif !== false, le: dateValide(a.le) ? a.le : cleDate() }));
+  const sources = new Set(etat.agendas.map((a) => a.id));
+  // Les événements importés déjà passés ne servent plus : ils prendraient de la place pour rien.
+  etat.agenda = (Array.isArray(brut.agenda) ? brut.agenda : []).map((e) => lireEvenement(e, sources)).filter((e) => e && !(e.source && e.date < ajouterJours(cleDate(), -7)));
+  etat.rappels = lireRappels(brut.rappels);
   etat.modeles = (Array.isArray(brut.modeles) ? brut.modeles : []).filter((m) => m && typeof m === 'object')
     .map((m) => ({ id: nouvelId(), nom: String(m.nom || 'Mon repas').slice(0, 80), favori: !!m.favori, items: lireItems(m.items, connu) }))
     .filter((m) => m.items.length);

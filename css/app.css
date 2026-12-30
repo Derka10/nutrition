@@ -126,6 +126,7 @@ summary.petit { min-height: 32px; align-content: center; }
 .maj::first-letter { text-transform: uppercase; }
 .btn.court { min-height: 44px; font-size: 15px; }
 .btn.neutre { background: var(--creux); color: var(--texte); }
+.apercu { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, Consolas, monospace; background: var(--creux); border-radius: 12px; padding: 12px; margin: 8px 0 0; max-height: 320px; overflow: auto; }
 .conseils { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .article { align-items: center; }
 .article .coche { margin: 0; }

@@ -1,4 +1,4 @@
-import { ALIMENTS } from '../js/data/aliments.js';
+import { ALIMENTS, ALLERGENES } from '../js/data/aliments.js';
 import { besoins, kcalSport, metabolismeBase } from '../js/domaine/besoins.js';
 import { adapter, allergenes, apports, cout, coutComplet, compatible, additionner, mesurePratique, mesurePrecise } from '../js/domaine/cuisine.js';
 import { CATALOGUE, RECETTE, candidats, cibles, composer, creneauxDuJour, tempsPour } from '../js/domaine/planning.js';
@@ -15,6 +15,11 @@ import { brancherPrix } from '../js/domaine/planning.js';
 import { brancher } from '../js/stockage.js';
 import { annulerPrise, apportsPrises, bilanSemaine, boire, conseilForme, dosesRestantes, dureeNuit, ecartCouchers, mesures, noterCorps, objectifEau, prendre, prevus } from '../js/domaine/suivi.js';
 import { TOUS_REMPLACABLES, remplacements } from '../js/domaine/remplacements.js';
+import { anticiper, evenements, lireICS, tempsLibres } from '../js/domaine/agenda.js';
+import { MAX_PAR_JOUR, RAPPELS, planRappels, rappelsVides } from '../js/domaine/rappels.js';
+import { pente, proposition } from '../js/domaine/tendance.js';
+import { DONNEES, demande, demandePhoto, lireEstimation } from '../js/domaine/assistant.js';
+import { adresseValide } from '../js/serveur.js';
 
 const lignes = [];
 let rates = 0;
@@ -685,6 +690,187 @@ test('Sauvegarde : suivi, compléments et réglages', () => {
   egal([sale.suivi, sale.complements, sale.reglages], [{}, [], { eau: null, verre: 250, nuit: 480 }]);
   const ancien = lireEtat({ version: 1, profil: profil(), jours: {} });
   egal([ancien.suivi, ancien.complements, ancien.reglages.nuit], [{}, [], 480]);
+});
+// ---------- Lot 6 ----------
+const AG = (o = {}) => ({ id: 'e1', titre: 'Cours', type: 'cours', date: null, jours: [], du: '2026-01-01', au: null, sauf: [], debut: '09:00', fin: '17:00', source: null, ...o });
+const etat6 = (o = {}) => ({ ...etatVide(), profil: profil(), ...o });
+const J6 = '2027-03-02'; // mardi
+
+test('Agenda : hebdomadaire, dates, exception, calendrier éteint', () => {
+  const e = etat6({ agenda: [AG({ jours: [2], du: J6, au: '2027-03-16', sauf: ['2027-03-09'] }), AG({ id: 'e2', date: J6, source: 's' })], agendas: [{ id: 's', actif: false }] });
+  egal(['2027-02-23', J6, '2027-03-03', '2027-03-09', '2027-03-16', '2027-03-23'].map((c) => evenements(e, c).length), [0, 1, 0, 0, 1, 0]);
+});
+test('Agenda : temps de cuisine et repas à emporter', () => {
+  egal(tempsLibres(etat6(), J6, J6), {});
+  const e = etat6({ agenda: [AG({ date: J6, debut: '08:30', fin: '18:45' })] }), l = tempsLibres(e, J6, J6);
+  vrai(l.dej.emporter && !l.diner.emporter, JSON.stringify(l));
+  egal(l.pdj.temps, 110);
+  const pause = etat6({ agenda: [AG({ date: J6, debut: '08:00', fin: '12:00' }), AG({ id: 'b', date: J6, debut: '13:00', fin: '17:00' })] });
+  vrai(tempsLibres(pause, J6, J6).dej.emporter, 'pause courte entre deux cours');
+  const matin = etat6({ agenda: [AG({ date: J6, debut: '08:00', fin: '12:00' })] });
+  egal(tempsLibres(matin, J6, J6).dej, { temps: 130, emporter: false });
+  const j = jour({ libre: { dej: { temps: 12, emporter: false } } });
+  egal([tempsPour(profil(), j, 'dej'), tempsPour(profil(), { ...j, temps: { dej: 45 } }, 'dej')], [12, 45]);
+});
+test('Agenda : le déjeuner proposé se transporte', () => {
+  const j = jour({ libre: { dej: { temps: 5, emporter: true } } }), c = cibles(profil(), j).dej, l = candidats(profil(), 'dej', { cible: c, jour: j });
+  vrai(c.emporter && l.slice(0, 5).every((x) => x.recette.cats.includes('transportable')), l.slice(0, 5).map((x) => x.recette.id).join());
+  vrai(!cibles(profil(), { ...j, temps: { dej: 30 } }).dej.emporter, 'un choix du jour passe avant');
+});
+test('Agenda : cours jusqu’à 19 h puis séance à 20 h', () => {
+  const e = etat6({ agenda: [AG({ date: J6, debut: '14:00', fin: '19:00' })], jours: { [J6]: jour({ sport: [{ id: 's', occ: null, nom: '', statut: 'prevue', exos: [], ...foot }] }) } });
+  const c = anticiper(e, J6, J6).join(' ');
+  vrai(c.includes('19 h') && c.includes('football à 20 h') && c.includes('collation'), c);
+  egal(anticiper(etat6(), J6, J6), []);
+});
+const ICS = (...l) => ['BEGIN:VCALENDAR', ...l.flatMap((x) => ['BEGIN:VEVENT', ...x, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+const local = (iso) => { const d = new Date(iso); return [cleDate(d), `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`]; };
+test('Calendrier : fuseaux, texte plié, alarme, journée entière', () => {
+  const r = lireICS(ICS(
+    ['UID:a', 'SUMMARY:Cours\\, amphi', '  B', 'DTSTART;TZID=Europe/Paris:20270302T090000', 'DTEND;TZID=Europe/Paris:20270302T103000', 'BEGIN:VALARM', 'SUMMARY:non', 'END:VALARM'],
+    ['UID:b', 'SUMMARY:Z', 'DTSTART:20270303T080000Z', 'DURATION:PT1H30M'],
+    ['UID:c', 'SUMMARY:Férié', 'DTSTART;VALUE=DATE:20270304'], ['UID:d', 'SUMMARY:Annulé', 'STATUS:CANCELLED', 'DTSTART:20270303T080000Z', 'DTEND:20270303T090000Z']), J6);
+  egal(r.evenements.map((e) => [e.titre, e.date, e.debut]), [['Cours, amphi B', ...local('2027-03-02T08:00:00Z')], ['Z', ...local('2027-03-03T08:00:00Z')]]);
+  egal(r.journees, 1);
+  jette(() => lireICS('<html>', J6));
+});
+test('Calendrier : répétitions, exclusions et changement d’heure', () => {
+  const r = lireICS(ICS(
+    ['UID:a', 'SUMMARY:TD', 'DTSTART;TZID=Europe/Paris:20270105T100000', 'DTEND;TZID=Europe/Paris:20270105T120000', 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270401T235959Z', 'EXDATE;TZID=Europe/Paris:20270304T100000'],
+    ['UID:a', 'SUMMARY:TD déplacé', 'RECURRENCE-ID;TZID=Europe/Paris:20270309T100000', 'DTSTART;TZID=Europe/Paris:20270310T140000', 'DTEND;TZID=Europe/Paris:20270310T160000'],
+    ['UID:q', 'SUMMARY:Quinzaine', 'DTSTART:20270302T170000', 'DTEND:20270302T180000', 'RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3'],
+    ['UID:m', 'SUMMARY:Rare', 'DTSTART:20270302T190000', 'DTEND:20270302T200000', 'RRULE:FREQ=MONTHLY;BYDAY=1TU']), J6);
+  const de = (t) => r.evenements.filter((e) => e.titre === t);
+  // Du 2 mars au 1er avril : 9 mardis et jeudis, plus le 1er avril, moins l'exclu et le déplacé.
+  egal(de('TD').length, 8);
+  vrai(!de('TD').some((e) => ['2027-03-04', '2027-03-09'].includes(e.date)));
+  egal([de('TD').at(-1).date, de('TD').at(-1).debut], local('2027-04-01T08:00:00Z'));
+  egal(de('TD déplacé').length, 1);
+  egal(de('Quinzaine').map((e) => e.date), ['2027-03-02', '2027-03-16', '2027-03-30']);
+  egal([de('Rare').length, r.partiels], [1, 1]);
+});
+
+const A7H = new Date(2027, 2, 2, 7, 0);
+test('Rappels : aucun au départ, maximum par jour, textes neutres', () => {
+  egal(planRappels(etat6(), A7H), []);
+  const c = { ...whey(), nom: 'Produit secret', heure: '18:00', debut: '2027-01-01', jours: [1, 2, 3, 4, 5, 6, 7] };
+  const e = etat6({ complements: [c], jours: { [J6]: jour({ sport: [{ id: 's', occ: null, nom: 'Privé', statut: 'prevue', exos: [], ...foot }], repas: [{ id: 'r', creneau: 'dej', nom: 'Plat privé', recette: null, items: [{ a: 'riz', g: 80 }] }] }) } });
+  e.rappels.types = Object.keys(RAPPELS);
+  const p = planRappels(e, A7H), parJour = {};
+  for (const r of p) { const k = cleDate(new Date(r.at)); parJour[k] = (parJour[k] || 0) + 1; }
+  vrai(Object.values(parJour).every((n) => n <= MAX_PAR_JOUR), JSON.stringify(parJour));
+  vrai(!/secret|privé/i.test(JSON.stringify(p)), 'donnée personnelle dans un rappel');
+  egal(local(new Date(p.find((r) => r.type === 'sport').at)), [J6, '19:00']);
+  vrai(p.every((r, i) => r.at > A7H.getTime() && (!i || p[i - 1].at <= r.at)));
+});
+test('Rappels : suivent l’agenda et s’effacent quand c’est fait', () => {
+  const e = etat6({ agenda: [AG({ date: J6, debut: '10:00', fin: '12:00' })] });
+  e.rappels.types = ['eau'];
+  egal(planRappels(e, A7H, 1).map((r) => local(new Date(r.at))[1]), ['12:05', '15:00', '18:00']);
+  e.suivi[J6] = { eau: 2500, but: 2400 };
+  egal(planRappels(e, A7H, 1), []);
+  e.rappels.types = ['repas']; e.jours[J6] = jour({ repas: [{ id: 'r', creneau: 'dej', nom: 'x', recette: null, mange: true, items: [] }] });
+  vrai(!planRappels(e, A7H, 1).some((r) => r.t === 'Déjeuner'));
+});
+
+function etatPoids(kg, part = 1) {
+  const e = etat6();
+  for (let i = 0; i < 28; i++) {
+    const c = ajouterJours(J6, -i);
+    if (i % 4 === 0) e.suivi[c] = { corps: { poids: 72 - kg * i / 7 } };
+    if (i) { const k = besoins(e.profil).kcal * part / 2, g = k / ALIMENTS.riz.kcal * 100; e.jours[c] = jour({ repas: ['dej', 'diner'].map((x) => ({ id: x, creneau: x, nom: x, recette: null, mange: true, items: [{ a: 'riz', g }] })) }); }
+  }
+  return e;
+}
+test('Tendance : propose seulement quand les repas suivent l’objectif', () => {
+  egal(proposition(etat6(), J6).etat, 'attente');
+  proche(pente(etatPoids(0.3), J6).parSemaine, 0.3, 0.001);
+  egal(proposition(etatPoids(0), J6).etat, 'ok');
+  const monte = proposition(etatPoids(0.4), J6), baisse = proposition(etatPoids(-0.4), J6);
+  egal([monte.etat, baisse.etat], ['proposer', 'proposer']);
+  vrai(monte.apres < monte.avant && baisse.apres > baisse.avant);
+  vrai(Math.abs(monte.ajust) <= 150);
+  egal(proposition(etatPoids(-0.4, 0.7), J6).etat, 'ecart-repas');
+  const e = etatPoids(0.4); e.profil.ajust = monte.ajust; e.profil.ajustLe = ajouterJours(J6, -3);
+  vrai(proposition(e, J6).recent);
+});
+test('Tendance : jamais de baisse chez un mineur ou en maigreur', () => {
+  for (const p of [profil({ age: 16 }), profil({ poids: 55 })]) {
+    egal(besoins({ ...p, ajust: -300 }).kcal, besoins(p).kcal);
+    vrai(besoins({ ...p, ajust: 300 }).kcal > besoins(p).kcal);
+  }
+  const e = etatPoids(0.4); e.profil.age = 16;
+  vrai(proposition(e, J6).etat !== 'proposer');
+});
+
+test('Assistant : données choisies seulement, allergies toujours', () => {
+  const e = etat6({ profil: profil({ allergies: ['arachides'].filter((a) => ALLERGENES[a]).concat(Object.keys(ALLERGENES)[0]) }), agenda: [AG({ date: J6, titre: 'Médecin' })], suivi: { [J6]: { corps: { poids: 71.3 } } } });
+  const t = demande(e, 'Test ?', ['agenda'], J6);
+  vrai(t.includes(ALLERGENES[Object.keys(ALLERGENES)[0]].toLowerCase()) && t.includes('occupé de 09:00') && t.endsWith('Test ?'));
+  vrai(!t.includes('Médecin') && !t.includes('71.3') && !t.includes('178 cm'), 'donnée non choisie');
+  for (const k of Object.keys(DONNEES)) vrai(!/undefined|NaN|\[object/.test(demande(e, 'q', [k], J6)), k);
+});
+test('Photo : réponse relue, valeurs recalculées par l’app', () => {
+  const nom = ALIMENTS.riz.nom, r = lireEstimation(`Voici :\n\`\`\`json\n{"nom":"Bol","aliments":[{"nom":"${nom}","grammes":80,"kcal":9999},{"nom":"${nom.toUpperCase()}","grammes":"20"},{"nom":"Zorglub","grammes":50},{"nom":"x","grammes":-4}],"doutes":"sauce"}\n\`\`\``);
+  egal([r.nom, r.items, r.inconnus, r.doutes], ['Bol', [{ a: 'riz', g: 100 }], [{ nom: 'Zorglub', g: 50 }], 'sauce']);
+  egal(lireEstimation('{“nom”: “A”, “aliments”: []}').items, []);
+  egal([lireEstimation('désolé'), lireEstimation('{"a":1}'), lireEstimation('{cassé}')], [null, null, null]);
+  vrai(demandePhoto().includes(nom));
+});
+test('Sauvegarde : agenda, rappels et ajustement', () => {
+  const src = { id: 's', nom: 'Fac', type: 'cours', actif: true, le: cleDate() };
+  const e = etat6({ agendas: [src], agenda: [AG({ jours: [2], sauf: ['2027-03-09'] }), AG({ id: 'e2', date: ajouterJours(cleDate(), 3), du: ajouterJours(cleDate(), 3), source: 's' })] });
+  e.rappels = { types: ['sport', 'eau'], heures: { ...e.rappels.heures, dej: '13:15' } }; e.profil.ajust = -150; e.profil.ajustLe = J6;
+  const l = lireEtat(JSON.parse(JSON.stringify(e)));
+  for (const k of ['agenda', 'agendas', 'rappels', 'profil']) egal(l[k], e[k]);
+  const sale = lireEtat({ version: 1, profil: { ...profil(), ajust: 9000 }, jours: {}, agenda: [AG({ jours: [2], fin: '08:00' }), AG({ jours: [] }), AG({ date: J6, source: 'inconnue' }), null], rappels: { types: ['zz'], heures: { dej: '99:00' } } });
+  egal([sale.agenda, sale.rappels, sale.profil.ajust], [[], rappelsVides(), undefined]);
+});
+
+// ---------- Serveur de rappels ----------
+const deB = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const enB = (o) => btoa(String.fromCharCode(...new Uint8Array(o))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const source = await (await fetch('../serveur/worker.js')).text();
+const W = await import(URL.createObjectURL(new Blob([`${source}\nexport { chiffrer, passer };`], { type: 'text/javascript' })));
+await testA('Serveur : chiffrement identique à l’exemple de la norme (RFC 8291)', async () => {
+  const pub = deB('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'), EC = { name: 'ECDH', namedCurve: 'P-256' };
+  const jwk = { kty: 'EC', crv: 'P-256', x: enB(pub.slice(1, 33)), y: enB(pub.slice(33)), ext: true };
+  const paire = { publicKey: await crypto.subtle.importKey('raw', pub, EC, true, []), privateKey: await crypto.subtle.importKey('jwk', { ...jwk, d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' }, EC, true, ['deriveBits']) };
+  const r = await W.chiffrer('When I grow up, I want to be a watermelon', { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, { paire, sel: deB('DGv6ra1nlYgDCS1FRnbzlw') });
+  egal(enB(r), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+function fauxServeur() {
+  const m = new Map(), envois = [], CODE = 'un-code-de-test-assez-long';
+  const env = { CODE, RAPPELS: { get: async (k) => JSON.parse(m.get(k) ?? 'null'), put: async (k, v) => { m.set(k, v); }, delete: async (k) => { m.delete(k); } } };
+  const appel = (methode, chemin, corps, code = CODE) => W.default.fetch(new Request(`https://x.workers.dev${chemin}`, { method: methode, headers: { Authorization: `Bearer ${code}` }, ...(corps && { body: JSON.stringify(corps) }) }), env);
+  const avec = async (statut, f) => { const vrai = globalThis.fetch; globalThis.fetch = async (u, o) => { envois.push({ u, o }); return new Response(null, { status: statut }); }; try { return await f(); } finally { globalThis.fetch = vrai; } };
+  return { m, env, envois, appel, avec };
+}
+const ABO = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } };
+await testA('Serveur : code exigé, adresses contrôlées', async () => {
+  const s = fauxServeur();
+  egal([(await s.appel('GET', '/cle', null, 'faux')).status, (await s.appel('GET', '/cle')).status, (await s.appel('GET', '/zz')).status], [401, 200, 404]);
+  s.env.CODE = 'court'; egal((await s.appel('GET', '/cle', null, 'court')).status, 401); s.env.CODE = 'un-code-de-test-assez-long';
+  egal((await s.appel('PUT', '/plan', { abonnement: { ...ABO, endpoint: 'https://exemple.com/x' }, rappels: [] })).status, 400);
+  egal((await s.appel('POST', '/agenda', { url: 'http://exemple.com/a.ics' })).status, 400);
+  egal([(await (await s.appel('GET', '/cle')).json()).cle.length, (await (await s.appel('GET', '/cle')).json()).cle], [87, JSON.parse(s.m.get('vapid')).pub]);
+});
+await testA('Serveur : chaque rappel part une fois, signé, et s’arrête si le téléphone se désabonne', async () => {
+  const s = fauxServeur(), t0 = Date.UTC(2027, 2, 2, 12), min = 6e4;
+  egal((await s.appel('PUT', '/plan', { abonnement: ABO, rappels: [{ at: t0 - 60 * min, t: 'vieux', c: '' }, { at: t0 + min, t: 'a', c: 'b' }, { at: t0 + 60 * min, t: 'c', c: 'd' }] })).status, 200);
+  const n = [];
+  await s.avec(201, async () => { for (const d of [0, 5, 10, 60, 65]) n.push(await W.passer(s.env, t0 + d * min)); });
+  egal(n, [0, 1, 0, 1, 0]);
+  const { u, o } = s.envois[0], [, jwt, k] = o.headers.Authorization.match(/^vapid t=(.+), k=(.+)$/), [h, c, sig] = jwt.split('.'), infos = JSON.parse(new TextDecoder().decode(deB(c)));
+  egal([u, infos.aud, infos.exp <= (t0 + 5 * min) / 1000 + 86400], [ABO.endpoint, 'https://web.push.apple.com', true]);
+  const cle = await crypto.subtle.importKey('raw', deB(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  vrai(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, cle, deB(sig), new TextEncoder().encode(`${h}.${c}`)), 'signature');
+  await s.appel('PUT', '/plan', { abonnement: ABO, rappels: [{ at: t0 + 90 * min, t: 'e', c: 'f' }] });
+  await s.avec(410, () => W.passer(s.env, t0 + 91 * min));
+  vrai(!s.m.has('plan'), 'plan gardé');
+});
+test('Serveur : adresse limitée à workers.dev', () => {
+  egal(['https://a.b.workers.dev', 'http://a.workers.dev', 'https://a.workers.dev.evil.com', 'https://evil.com/.workers.dev', 'https://a.workers.dev/x'].map(adresseValide), [true, false, false, false, false]);
 });
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
   const sw = await (await fetch('../sw.js')).text(), vus = new Set();

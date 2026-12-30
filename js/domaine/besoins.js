@@ -60,9 +60,11 @@ export function besoins(profil, seances = []) {
   const repos = mb * ACTIVITES[profil.activite].facteur;
   const sport = seances.reduce((t, s) => t + kcalSport(s, profil.poids), 0);
   const aj = ajustement(profil);
+  // Correction acceptée d'après la tendance du poids. Jamais à la baisse quand un déficit est exclu.
+  const corr = aj.motif || profil.age < 18 || imc(profil) < 18.5 ? Math.max(0, profil.ajust || 0) : profil.ajust || 0;
   // L'objectif s'applique à la base ; l'énergie du sport est rendue en entier.
   const plancher = Math.max(mb, profil.sexe === 'homme' ? 1500 : 1200);
-  const base = Math.max(repos * (1 + aj.valeur), plancher);
+  const base = Math.max(repos * (1 + aj.valeur) + corr, plancher);
   const kcal = Math.round((base + sport) / 10) * 10;
 
   // Poids de référence plafonné, pour ne pas gonfler les protéines en cas de surpoids.

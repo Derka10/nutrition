@@ -53,9 +53,14 @@ export function repasApres(s) {
 }
 export const collationAvant = (s) => minutes(s.heure) >= 15 * 60;
 
-/** Temps de cuisine disponible, réduit quand une séance finit tard. */
+/** Repas à préparer d'avance : l'agenda ne laisse pas le temps de cuisiner. */
+export const aEmporter = (jour, creneau) => jour.temps[creneau] === undefined && !!jour.libre?.[creneau]?.emporter;
+/** Temps de cuisine disponible, réduit par l'agenda (`jour.libre`) ou quand une séance finit tard. */
 export function tempsPour(profil, jour, creneau) {
-  let t = jour.temps[creneau] ?? profil.temps[creneau];
+  const libre = jour.libre?.[creneau];
+  if (aEmporter(jour, creneau)) return profil.temps[creneau]; // cuisiné la veille
+  // Un temps choisi pour ce jour passe avant ce que dit l'agenda.
+  let t = jour.temps[creneau] ?? Math.min(profil.temps[creneau], libre?.temps ?? Infinity);
   if (creneau === 'diner' && jour.sport.some((s) => finSeance(s) >= 20 * 60 + 30)) t = Math.min(t, 20);
   return t;
 }
@@ -80,7 +85,7 @@ export function cibles(profil, jour, fixes = []) {
   return Object.fromEntries(libres.map((c) => [c, {
     kcal: Math.max(reste * poids[c] / total, c === 'collation' ? 100 : 250),
     prot: resteProt * poids[c] / total,
-    temps: tempsPour(profil, jour, c),
+    temps: tempsPour(profil, jour, c), emporter: aEmporter(jour, c),
   }]));
 }
 
@@ -145,6 +150,7 @@ export function candidats(profil, creneau, ctx) {
     if (apres) note += (partGluc - 0.45) * apres.gluc + Math.min(n.prot, 40) * apres.prot;
     if (recents.has(r.id)) note -= 40 / recents.get(r.id);
     if (favoris.includes(r.id)) note += 8;
+    if (cible.emporter) note += r.cats.includes('transportable') ? 35 : r.cats.includes('meal-prep') ? 10 : 0;
     if (profil.budget === 'eco') note -= r.prix * 5;
     else if (profil.budget === 'moyen') note -= Math.max(0, r.prix - 3) * 5;
     else if (profil.budget === 'proteine') note += Math.min(r.n.prot / Math.max(r.prix, 0.5), 25) * 0.8;
@@ -236,6 +242,7 @@ export const trier = (repas) => [...repas].sort((a, b) => ORDRE.indexOf(a.crenea
 /** Raisons courtes affichées avec une proposition. */
 export function raisons(c, cible, autres = []) {
   const r = [`${c.recette.temps} min`];
+  if (cible?.emporter && c.recette.cats.includes('transportable')) r.push('À emporter');
   if (c.sport === 'avant') r.push('Énergie avant la séance');
   if (c.sport === 'apres') r.push('Récupération après la séance');
   if (cible && Math.abs(c.n.kcal - cible.kcal) / cible.kcal <= 0.08) r.push('Calories au plus juste');

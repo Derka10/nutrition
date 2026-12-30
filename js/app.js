@@ -1,7 +1,7 @@
 import { ALIMENTS, ALLERGENES } from './data/aliments.js';
 import { ACTIVITES, OBJECTIFS, besoins } from './domaine/besoins.js';
 import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, coutComplet, famille, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
-import { CATALOGUE, CRENEAUX, ORDRE, RECETTE, candidats, cibles, composer, creneauxDuJour, nouvelId, raisons, repasDepuis, tempsPour, trier } from './domaine/planning.js';
+import { CATALOGUE, CRENEAUX, ORDRE, RECETTE, aEmporter, candidats, cibles, composer, creneauxDuJour, nouvelId, raisons, repasDepuis, tempsPour, trier } from './domaine/planning.js';
 import { codeValide, normaliser } from './domaine/codebarres.js';
 import { chercherProduit, idProduit, incoherent, lireProduit, produitVide, valeursManquantes } from './domaine/produits.js';
 import { budgetPour, chercherAliments, deviner, manquants, sansAccent } from './domaine/courses.js';
@@ -13,6 +13,12 @@ import { demarrerScan, scannerPhoto } from './scanner.js';
 import { creerCourses } from './courses.js';
 import { creerSport } from './sport.js';
 import { creerSuivi } from './suivi.js';
+import { tempsLibres } from './domaine/agenda.js';
+import { proposition } from './domaine/tendance.js';
+import { creerAgenda } from './agenda.js';
+import { creerAssistant } from './assistant.js';
+import { creerRappels } from './rappels.js';
+import { garderServeur } from './serveur.js';
 import { ajouterJours, charger, cleDate, ecartJours, effacer, enregistrer, erreursProfil, brancher, etatVide, lireEtat } from './stockage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -37,10 +43,10 @@ const TEMPS = [5, 10, 15, 30, 45, 60];
 
 // ---------- Données du jour ----------
 // Le journal remonte dans le passé ; les autres onglets vont d'aujourd'hui à demain.
-const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ['sport', 'courses'].includes(ui.onglet) ? 0 : ui.decalage);
+const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ['sport', 'courses', 'agenda', 'assistant', 'profil'].includes(ui.onglet) ? 0 : ui.decalage);
 const jourVide = () => ({ sport: [], temps: {}, repas: [] });
 /** Jour à lire : `sport` contient les séances qui comptent, récurrentes comprises. Pour écrire, passer par jourEcrit. */
-const jour = (cle = cleActive()) => ({ ...(etat.jours[cle] || jourVide()), sport: comptees(etat, cle, cleDate()), extra: apportsPrises(etat, cle) });
+const jour = (cle = cleActive()) => ({ ...(etat.jours[cle] || jourVide()), sport: comptees(etat, cle, cleDate()), extra: apportsPrises(etat, cle), libre: tempsLibres(etat, cle, cleDate()) });
 const jourEcrit = (cle = cleActive()) => (etat.jours[cle] ||= jourVide());
 
 function recents(cle) {
@@ -67,6 +73,7 @@ function sauver(cle = cleActive(), sportChange = false) {
     const { kcal, prot, gluc, lip } = besoins(etat.profil, jour(cle).sport);
     j.cible = { kcal, prot, gluc, lip };
   }
+  rappels.synchro();
   try { enregistrer(etat); } catch { dire('Enregistrement impossible : le stockage du téléphone est plein ou bloqué.'); }
 }
 let minuterie;
@@ -95,10 +102,10 @@ const ICONES = {
 };
 
 function rendre() {
-  const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, sport: sport.vue, courses: courses.vue, recettes: vueRecettes, profil: vueProfil };
+  const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, sport: sport.vue, courses: courses.vue, recettes: vueRecettes, profil: vueProfil, agenda: agenda.ecran, assistant: assistant.ecran };
   $('#vue').innerHTML = ui.edition ? vueFormulaire() : vues[ui.onglet]();
   $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['recettes', 'Plats'], ['journal', 'Suivi'], ['sport', 'Sport'], ['courses', 'Courses'], ['profil', 'Profil']]
-    .map(([k, nom]) => `<button data-act="${k === 'recettes' ? 'plats' : 'onglet'}" data-v="${k === 'recettes' ? '' : k}" ${ui.onglet === k || (k === 'recettes' && ui.onglet === 'idees') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
+    .map(([k, nom]) => `<button data-act="${k === 'recettes' ? 'plats' : 'onglet'}" data-v="${k === 'recettes' ? '' : k}" ${ui.onglet === k || (k === 'recettes' && ui.onglet === 'idees') || (k === 'accueil' && ['agenda', 'assistant'].includes(ui.onglet)) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
   if (feuille) rendreFeuille();
 }
 function rendreFeuille() {
@@ -166,6 +173,7 @@ function vueAccueil() {
   else if (complet && t.prot < b.prot * 0.85) note = `Il manque environ ${n0(b.prot - t.prot)} g de protéines pour atteindre ton repère du jour.`;
   return `
   <header class="entete"><p class="petit">${dateLongue(cle)}</p><h1>Au menu</h1></header>
+  <div class="deux"><button class="btn second court" data-act="aller" data-v="agenda">📅 Agenda</button><button class="btn second court" data-act="aller" data-v="assistant">💬 Assistant</button></div>
   ${choixJour()}
   ${carteApports(j.repas, b, `${b.sport ? `Dont ${n0(b.sport)} kcal pour ton sport. ` : ''}Repère d’eau : ${b.eau.toLocaleString('fr-FR')} l. Ce sont des estimations.`, j.extra)}
   <section class="carte">
@@ -175,7 +183,9 @@ function vueAccueil() {
     ${ui.decalage === 0 && sport.prochaine() ? `<p class="petit">${sport.prochaine()}</p>` : ''}
     ${ui.decalage === 0 && sport.aConfirmer() ? `<button class="lien" style="text-align:left" data-act="onglet" data-v="sport">${sport.aConfirmer()} séance${sport.aConfirmer() > 1 ? 's' : ''} à confirmer</button>` : ''}
   </section>
+  ${agenda.accueil(cle)}
   ${ui.decalage === 0 ? courses.note() + suivi.accueil() : ''}
+  ${ui.decalage === 0 && proposition(etat, cleDate()).etat === 'proposer' ? '<div class="note">Ton poids n’évolue pas comme prévu. L’app te propose un ajustement.<button class="lien" data-act="onglet" data-v="profil">Voir la proposition</button></div>' : ''}
   ${note ? `<div class="note" role="status">${note}<button class="lien" data-act="composer" data-v="1">Réadapter les plats</button></div>` : ''}
   <section class="carte">
     <h2>Repas</h2>
@@ -213,7 +223,7 @@ function feuilleJournee() {
     <button class="btn second" data-act="seance-neuve" data-v="${cle}">Ajouter une séance</button></section>
   <section class="carte"><h3>Temps pour cuisiner</h3>
     ${creneauxDuJour(etat.profil, j).map((c) => `<label class="ligne entre"><span>${CRENEAUX[c].nom}</span><select class="saisie" style="width:150px" data-chg="temps-jour" data-v="${c}">${choixTemps(j.temps[c] ?? etat.profil.temps[c])}</select></label>`).join('')}
-    ${tempsPour(etat.profil, j, 'diner') < (j.temps.diner ?? etat.profil.temps.diner) ? '<p class="petit">Ta séance finit tard : les dîners proposés prennent 20 minutes au plus.</p>' : ''}
+    ${creneauxDuJour(etat.profil, j).map((c) => { const t = tempsPour(etat.profil, j, c), nom = CRENEAUX[c].nom; return aEmporter(j, c) ? `<p class="petit">${nom} : ton agenda ne laisse pas le temps de cuisiner, l’app cherche un plat à emporter.</p>` : t < (j.temps[c] ?? etat.profil.temps[c]) ? `<p class="petit">${nom} : ${t} minutes au plus, à cause de ${j.libre[c] && j.temps[c] === undefined && j.libre[c].temps <= t ? 'ton agenda' : 'ta séance qui finit tard'}.</p>` : ''; }).join('')}
   </section>
   <button class="btn" data-act="composer" data-v="1">Composer avec ces réglages</button>`;
 }
@@ -254,7 +264,7 @@ function vueIdees() {
   <div class="puces defile" role="group" aria-label="Repas">${dispo.map((c) => `<button class="puce" data-act="idee-creneau" data-v="${c}" ${pression(ui.idee.creneau === c)}>${CRENEAUX[c].nom}</button>`).join('')}</div>
   <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
   <section class="carte">
-    ${cible ? `<p class="petit nb">Environ ${n0(cible.kcal)} kcal, en ${cible.temps >= 240 ? '60 min et plus' : `${cible.temps} min maximum`}</p>` : ''}
+    ${cible ? `<p class="petit nb">Environ ${n0(cible.kcal)} kcal, en ${cible.temps >= 240 ? '60 min et plus' : `${cible.temps} min maximum`}${cible.emporter ? '. À préparer d’avance : ton agenda ne laisse pas le temps de cuisiner' : ''}</p>` : ''}
     <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}${c.manque ? `<br>${c.manque.length ? `Il manque : ${c.manque.map((i) => ALIMENTS[i.a].nom.toLowerCase()).join(', ')}` : 'Tu as tout'}` : ''}` })).join('') || (ui.idee.cat === 'stock' && '<p>Rien à faire avec ton stock seul pour ce repas. Essaie un autre moment de la journée, ou complète avec quelques courses.</p>') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
     ${liste.length > 4 ? '<button class="btn second" data-act="idee-suite">Voir d’autres idées</button>' : ''}
     ${liste.length ? '<button class="btn" data-act="surprise">Surprends-moi</button>' : ''}
@@ -358,6 +368,7 @@ function feuilleAjout() {
   return `${titreFeuille('Ajouter un repas', dateLongue(cleActive()))}
   <button class="btn" data-act="scanner">Scanner un produit</button>
   <button class="btn second" data-act="libre">Composer un repas libre</button>
+  ${cleActive() <= cleDate() ? '<button class="btn second" data-act="photo">Analyser une photo</button>' : ''}
   ${etat.modeles.length ? `<section class="carte"><h3>Mes repas</h3><div class="liste">${favorisDabord(etat.modeles).map((m) => ligneModele(m, 'reprendre-modele')).join('')}</div></section>` : ''}
   ${recents.length ? `<section class="carte"><h3>Mangés récemment</h3><div class="liste">${recents.map((r) => lignePlat({ act: 'reprendre-repas', id: r.id, plus: `data-v="${r.cle}"`, emoji: r.recette ? RECETTE[r.recette].emoji : '🍽️', nom: r.nom, sous: resume(apports(r.items)) })).join('')}</div></section>` : ''}`;
 }
@@ -369,6 +380,7 @@ const brouillonRepas = (o = {}) => ({ type: 'repas', nom: '', creneau: momentAct
 function editeur(b) {
   const modele = b.type === 'modele', futur = cleActive() > cleDate();
   const f = () => `${titreFeuille(modele ? (b.id ? 'Mon repas' : 'Nouveau repas') : 'Repas libre', modele ? 'Un modèle à réutiliser quand tu veux.' : dateLongue(cleActive()))}
+  ${b.message ? `<div class="note">${b.message}</div>` : ''}
   <section class="carte"><label class="champ">Nom<input data-chg="libre-nom" value="${esc(b.nom)}" maxlength="80" placeholder="Par exemple : bol du matin"></label>
   ${modele ? '' : `<label class="champ">Moment<select data-chg="libre-creneau">${options(CRENEAUX, b.creneau)}</select></label>`}</section>
   <section class="carte"><h3>Aliments</h3>
@@ -556,6 +568,20 @@ function resultats() {
 }
 
 // ---------- Profil ----------
+/** Tendance du poids et proposition d'ajustement. Rien ne change sans l'accord de l'utilisateur. */
+function carteTendance() {
+  const t = proposition(etat, cleDate()), p = etat.profil, kg = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} kg`;
+  const rythme = t.parSemaine === undefined ? '' : `<p class="nb">Tendance : <b>${kg(t.parSemaine)} par semaine</b>. Attendu avec ton objectif : ${kg(t.attendu)}.</p>`;
+  const texte = {
+    attente: t.parSemaine === undefined ? 'Il faut quatre pesées sur deux semaines au moins pour lire une tendance.' : `La tendance s’écarte de ton objectif. Note tes repas au moins dix jours sur quatre semaines pour savoir pourquoi (${t.repas} pour l’instant).`,
+    ok: t.recent ? 'Ajusté il y a moins de deux semaines : laisse le temps au changement de se voir.' : t.limite ? 'Ton objectif est déjà à sa limite de sécurité. Parles-en à un professionnel de santé si ton poids t’inquiète.' : 'Ton objectif calorique tient la route, rien à changer.',
+    'ecart-repas': `Tes repas notés sont à ${n0(t.suivi * 100)} % de ton objectif. Rapproche-t’en d’abord : changer le chiffre n’aiderait pas.`,
+    proposer: `Tes repas suivent ton objectif, mais ton poids non. Proposition : passer de <b>${n0(t.avant)}</b> à <b>${n0(t.apres)} kcal</b> un jour de repos, puis observer deux semaines.`,
+  }[t.etat];
+  return `<section class="carte"><h2>Mes résultats</h2>${rythme}<p class="${t.etat === 'proposer' ? 'nb' : 'petit'}">${texte}</p>
+    ${t.etat === 'proposer' ? '<button class="btn" data-act="ajuster">Accepter ce changement</button>' : ''}
+    ${p.ajust ? `<p class="petit nb">Ajustement actuel : ${p.ajust > 0 ? '+' : '−'}${n0(Math.abs(p.ajust))} kcal par jour.</p><button class="lien" data-act="ajuster-zero">Revenir à l’estimation de départ</button>` : ''}</section>`;
+}
 function vueProfil() {
   const p = etat.profil, b = besoins(p);
   return `
@@ -566,6 +592,8 @@ function vueProfil() {
   <section class="carte"><h2>Un jour de repos</h2>${quatre(b)}
     ${b.motif ? `<div class="note">${b.motif}</div>` : ''}
     <p class="petit">Estimation par la formule de Mifflin-St Jeor, puis ton activité et ton objectif. Le sport s’ajoute jour par jour. Elle peut s’écarter de tes besoins réels et ne remplace pas un avis médical.</p></section>
+  ${carteTendance()}
+  ${rappels.carte()}
   <section class="carte"><h2>Tes données</h2><p class="petit">Elles restent sur cet appareil. Exporte-les de temps en temps : si tu supprimes l’app, elles disparaissent avec.</p>
     <button class="btn second" data-act="exporter">Exporter une sauvegarde</button>
     <label class="btn second" style="display:grid;place-items:center;cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-chg="importer" style="position:absolute;opacity:0;width:1px;height:1px"></label>
@@ -617,8 +645,15 @@ const sport = creerSport({ etat: () => etat, feuille: () => feuille, esc, n0, no
 const courses = creerCourses({ etat: () => etat, feuille: () => feuille, esc, nombre, euros, options, pression, titreFeuille, dateLongue, lignePlat, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer, aller: (v) => { ui.onglet = v; rendre(); scrollTo(0, 0); } });
 const suivi = creerSuivi({ etat: () => etat, feuille: () => feuille, esc, n0, nombre, options, pression, titreFeuille, dateLongue, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer, objectifDu, aller: (v) => { ui.onglet = 'journal'; ui.journal = v; ui.jourJournal = 0; rendre(); scrollTo(0, 0); } });
 
+const agenda = creerAgenda({ etat: () => etat, feuille: () => feuille, esc, options, pression, titreFeuille, dateLongue, ouvrir, fermer, rendre, dire, sauver, ligneSeance: sport.ligneSeance });
+const assistant = creerAssistant({ etat: () => etat, esc, pression, titreFeuille, ouvrir, rendre, dire, editer: (b) => editeur(brouillonRepas(b)) });
+const rappels = creerRappels({ etat: () => etat, esc, pression, titreFeuille, ouvrir, rendre, rendreFeuille, dire, sauver });
+
 // ---------- Actions ----------
 const actions = {
+  aller: ({ v }) => { ui.onglet = v; rendre(); scrollTo(0, 0); },
+  ajuster: () => { const t = proposition(etat, cleDate()); if (t.etat !== 'proposer') return; etat.profil.ajust = t.ajust; etat.profil.ajustLe = cleDate(); sauver(); rendre(); dire('Objectif ajusté'); },
+  'ajuster-zero': () => { delete etat.profil.ajust; delete etat.profil.ajustLe; sauver(); rendre(); dire('Estimation de départ rétablie'); },
   onglet: ({ v }) => { ui.onglet = v; ui.idee.page = 0; rendre(); scrollTo(0, 0); },
   decalage: ({ v }) => { ui.decalage = +v; ui.idee.page = 0; rendre(); },
   fermer,
@@ -733,11 +768,14 @@ const actions = {
   annuler: () => { ui.edition = false; rendre(); scrollTo(0, 0); },
   accepter: ({ id }) => { ui.refuses = ui.refuses.filter((a) => a !== id); $('#refuses').innerHTML = pucesRefuses(); },
   exporter,
-  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances, ton suivi, ton stock et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancher(etat); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
+  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances, ton suivi, ton agenda, ton stock et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { rappels.couper().catch(() => {}); garderServeur(null); effacer(); etat = etatVide(); brancher(etat); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
   confirmer: () => feuille.suite(),
   ...sport.actions,
   ...courses.actions,
   ...suivi.actions,
+  ...agenda.actions,
+  ...assistant.actions,
+  ...rappels.actions,
 };
 
 const quantite = (el) => { const g = Math.round(nombre(el.value)); if (g >= 1 && g <= 5000) return g; dire('Indique une quantité entre 1 et 5000.'); return null; };
@@ -746,6 +784,9 @@ const changements = {
   ...sport.changements,
   ...courses.changements,
   ...suivi.changements,
+  ...agenda.changements,
+  ...assistant.changements,
+  ...rappels.changements,
   'temps-jour': (el) => { jourEcrit().temps[el.dataset.v] = +el.value; sauver(); rendre(); },
   quantite: (el) => { const g = quantite(el), r = trouverRepas(feuille.id); if (g) { r.items[+el.dataset.v].g = g; r.garde = true; courses.accorder(r); sauver(); } rendre(); },
   'ajouter-ingredient': (el) => { if (!el.value) return; const r = trouverRepas(feuille.id); r.items.push({ a: el.value, g: portionUsuelle(el.value) }); r.garde = true; courses.accorder(r); sauver(); rendre(); },
@@ -779,6 +820,9 @@ const formulaires = {
   ...sport.formulaires,
   ...courses.formulaires,
   ...suivi.formulaires,
+  ...agenda.formulaires,
+  ...assistant.formulaires,
+  ...rappels.formulaires,
   code: (d) => {
     const code = d.get('code').replace(/\D/g, '');
     if (!codeValide(code)) return dire('Ce code n’est pas valable. Il a 8, 12 ou 13 chiffres.');
@@ -794,6 +838,8 @@ const formulaires = {
     p.allergies = d.getAll('allergies'); p.refuses = [...ui.refuses]; p.collation = d.has('collation');
     p.temps = Object.fromEntries(ORDRE.map((c) => [c, +d.get(`temps-${c}`)]));
     const premier = !etat.profil, pese = premier || etat.profil.poids !== p.poids;
+    // L'ajustement vaut pour l'objectif avec lequel il a été mesuré.
+    if (!premier && etat.profil.objectif === p.objectif) for (const k of ['ajust', 'ajustLe']) if (etat.profil[k]) p[k] = etat.profil[k];
     etat.profil = p;
     // Un poids changé ici est une pesée du jour : il entre dans la courbe.
     if (pese) noterCorps(etat, cleDate(), { ...etat.suivi[cleDate()]?.corps, poids: p.poids }); ui.edition = false;
@@ -812,10 +858,13 @@ document.addEventListener('submit', (e) => { const f = e.target.dataset.form; if
 let dateVue = cleDate();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && arretScan) fermer(); // la caméra ne reste pas allumée en arrière-plan
+  if (document.hidden) rappels.enPartant(); else { rappels.synchro(); agenda.rafraichir(); }
   if (!document.hidden && dateVue !== cleDate()) { dateVue = cleDate(); ui.decalage = 0; ui.jourJournal = 0; if (!ui.edition) rendre(); }
 });
 
 rendre();
+rappels.synchro();
+agenda.rafraichir();
 // En local, le mode hors ligne ne s'active qu'avec ?sw, pour toujours voir la dernière version.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
   const dejaActif = !!navigator.serviceWorker.controller;

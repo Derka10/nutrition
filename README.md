@@ -39,6 +39,13 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 - Bilan du lundi au dimanche : chiffres, points positifs, trois axes au plus. Aucune conclusion sous trois jours notés.
 - Remplacement d'un ingrédient d'un repas prévu, quantité équivalente, stock d'abord, allergies respectées.
 
+## Lot 6
+
+- Agenda : événements ponctuels ou hebdomadaires, import de fichiers `.ics`, suivi d'un lien par le serveur. Il règle le temps de cuisine, propose des plats à emporter et dit quoi anticiper.
+- Rappels, désactivés au départ, réglables un par un, huit par jour au plus. Ils passent par un [petit serveur gratuit](serveur/LISEZMOI.md) qui ne reçoit que des heures et des textes neutres.
+- Assistant et photo d'assiette : l'app prépare la demande, l'utilisateur la partage à son appli d'IA. Aucun service payant. Les macros d'une photo sont recalculées avec Ciqual.
+- Tendance du poids : ajustement calorique proposé, jamais appliqué sans accord.
+
 ## Lancer
 
 Aucune installation ni compilation, un serveur de fichiers suffit :
@@ -56,6 +63,8 @@ python -m http.server 8123
 - `js/data/` : aliments et recettes. `ciqual.js` est généré par `python tools/ciqual.py`.
 - `js/stockage.js` : enregistrement et contrôle des données.
 - `js/app.js` : interface. `js/sport.js` : onglet Sport. `js/courses.js` : onglet Courses. `js/suivi.js` : santé et bilan. `js/graphiques.js` : graphiques. `js/scanner.js` : caméra et photo.
+- `js/agenda.js`, `js/assistant.js`, `js/rappels.js` : écrans du lot 6. `js/serveur.js` : adresse et code du serveur, gardés hors des sauvegardes.
+- `serveur/worker.js` : serveur de rappels, à coller dans Cloudflare Workers.
 - `sw.js` : fonctionnement hors ligne. **Changer `VERSION` à chaque mise en ligne**, sinon les téléphones gardent l'ancienne version. Ajouter à sa liste tout nouveau fichier.
 - En local, le mode hors ligne s'active seulement avec `?sw` dans l'adresse.
 
