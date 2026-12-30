@@ -17,7 +17,9 @@ export function apports(items) {
 }
 
 /** Coût des quantités utilisées, à partir de prix estimés. */
-export const cout = (items) => items.reduce((t, { a, g }) => t + ALIMENTS[a].prix * g / 1000, 0);
+export const cout = (items) => items.reduce((t, { a, g }) => t + (ALIMENTS[a].prix ?? 0) * g / 1000, 0);
+/** Faux si un produit scanné, dont le prix est inconnu, fait partie du repas. */
+export const coutComplet = (items) => items.every(({ a }) => ALIMENTS[a].prix !== null);
 export const niveauBudget = (euros) => (euros < 1.8 ? 'eco' : euros < 3 ? 'moyen' : 'eleve');
 
 export const allergenes = (items) => [...new Set(items.flatMap(({ a }) => ALIMENTS[a].all))];

@@ -1,7 +1,10 @@
 import { ALIMENTS, ALLERGENES } from './data/aliments.js';
 import { ACTIVITES, INTENSITES, OBJECTIFS, SPORTS, besoins } from './domaine/besoins.js';
-import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
+import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, coutComplet, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
 import { CATALOGUE, CRENEAUX, ORDRE, RECETTE, candidats, cibles, composer, creneauxDuJour, nouvelId, raisons, repasDepuis, tempsPour, trier } from './domaine/planning.js';
+import { codeValide, normaliser } from './domaine/codebarres.js';
+import { brancherProduits, chercherProduit, idProduit, incoherent, lireProduit, produitVide, valeursManquantes } from './domaine/produits.js';
+import { demarrerScan, scannerPhoto } from './scanner.js';
 import { ajouterJours, charger, cleDate, ecartJours, effacer, enregistrer, erreursProfil, etatVide, lireEtat } from './stockage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -12,7 +15,7 @@ const nombre = (x) => { const v = String(x).trim().replace(',', '.'); return v =
 
 let etat = charger();
 const ui = {
-  onglet: 'accueil', decalage: 0, edition: !etat.profil, refuses: [],
+  onglet: 'accueil', decalage: 0, jourJournal: 0, biblio: 'recettes', edition: !etat.profil, refuses: [],
   idee: { creneau: null, cat: '', page: 0 },
   filtres: { q: '', temps: '', type: '', cat: '', cuisine: '', objectif: '', budget: '', diff: '', favoris: false },
 };
@@ -25,7 +28,8 @@ const TYPES = { pdj: 'Petit-déjeuner', dej: 'Déjeuner', diner: 'Dîner', colla
 const TEMPS = [5, 10, 15, 30, 45, 60];
 
 // ---------- Données du jour ----------
-const cleActive = () => ajouterJours(cleDate(), ui.decalage);
+// Le journal remonte dans le passé ; les autres onglets vont d'aujourd'hui à demain.
+const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ui.decalage);
 const jourVide = () => ({ sport: [], temps: {}, repas: [] });
 const jour = (cle = cleActive()) => etat.jours[cle] || jourVide();
 const jourEcrit = (cle = cleActive()) => (etat.jours[cle] ||= jourVide());
@@ -40,12 +44,26 @@ function recents(cle) {
   return m;
 }
 
+const bilan = (repas) => additionner(repas.map((r) => apports(r.items)));
+/** Objectif d'un jour. Un jour passé garde celui qu'il avait, même si le profil a changé. */
+function objectifDu(cle) {
+  const j = jour(cle);
+  return cle < cleDate() && j.cible ? j.cible : besoins(etat.profil, j.sport);
+}
+
 function sauver() {
+  const cle = cleActive(), j = etat.jours[cle];
+  if (etat.profil && j && cle <= cleDate() && j.repas.some((r) => r.mange) && (cle === cleDate() || !j.cible)) {
+    const { kcal, prot, gluc, lip } = besoins(etat.profil, j.sport);
+    j.cible = { kcal, prot, gluc, lip };
+  }
   try { enregistrer(etat); } catch { dire('Enregistrement impossible : le stockage du téléphone est plein ou bloqué.'); }
 }
 let minuterie;
 function dire(texte) {
-  const m = $('#message');
+  const m = $('#message'), d = $('#feuille');
+  // Une feuille ouverte passe devant la page : le message doit être dedans pour se voir.
+  (d.open ? d : document.body).append(m);
   m.textContent = texte;
   m.classList.add('visible');
   clearTimeout(minuterie);
@@ -60,26 +78,29 @@ const pression = (x) => `aria-pressed="${!!x}"`;
 const ICONES = {
   accueil: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   idees: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  journal: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6"/>',
   recettes: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
   profil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
 };
 
 function rendre() {
-  const vues = { accueil: vueAccueil, idees: vueIdees, recettes: vueRecettes, profil: vueProfil };
+  const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, recettes: vueRecettes, profil: vueProfil };
   $('#vue').innerHTML = ui.edition ? vueFormulaire() : vues[ui.onglet]();
-  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['idees', 'Idées'], ['recettes', 'Recettes'], ['profil', 'Profil']]
+  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['idees', 'Idées'], ['journal', 'Journal'], ['recettes', 'Recettes'], ['profil', 'Profil']]
     .map(([k, nom]) => `<button data-act="onglet" data-v="${k}" ${ui.onglet === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
   if (feuille) rendreFeuille();
 }
 function rendreFeuille() {
   const d = $('#feuille'), haut = d.scrollTop;
-  d.innerHTML = `<div class="feuille">${feuille()}</div>`;
+  $('#contenu').innerHTML = `<div class="feuille">${feuille()}</div>`;
   if (!d.open) d.showModal();
   d.scrollTop = haut;
 }
-function ouvrir(f) { feuille = f; $('#feuille').scrollTop = 0; rendreFeuille(); $('#feuille').scrollTop = 0; }
-function fermer() { feuille = null; $('#feuille').close(); }
-$('#feuille').addEventListener('close', (e) => { if (!e.target.open) feuille = null; });
+let arretScan = null;
+function stopScan() { arretScan?.(); arretScan = null; }
+function ouvrir(f) { stopScan(); feuille = f; $('#feuille').scrollTop = 0; rendreFeuille(); $('#feuille').scrollTop = 0; }
+function fermer() { stopScan(); feuille = null; $('#feuille').close(); }
+$('#feuille').addEventListener('close', (e) => { if (!e.target.open) { stopScan(); feuille = null; } });
 $('#feuille').addEventListener('click', (e) => { if (e.target === e.currentTarget) fermer(); });
 
 const titreFeuille = (t, sous = '') => `<div class="ligne entre"><div><h2>${esc(t)}</h2>${sous ? `<p class="petit">${sous}</p>` : ''}</div><button class="rond" data-act="fermer" aria-label="Fermer">✕</button></div>`;
@@ -92,11 +113,34 @@ function lignePlat({ act, id, emoji, nom, sous, plus = '' }) {
 const resume = (n) => `${n0(n.kcal)} kcal · ${n0(n.prot)} g de protéines`;
 const quatre = (n) => `<div class="quatre nb">${[['kcal', 'kcal', ''], ['prot', 'protéines', ' g'], ['gluc', 'glucides', ' g'], ['lip', 'lipides', ' g']].map(([k, t, u]) => `<div><b>${n0(n[k])}${u}</b><span class="petit">${t}</span></div>`).join('')}</div>`;
 
+function ligneRepas(r, cochable) {
+  const rec = r.recette && RECETTE[r.recette];
+  const sous = `${resume(apports(r.items))}${r.mange ? ' · mangé' : `${rec ? ` · ${rec.temps} min` : ''}${r.garde && rec ? ' · gardé' : ''}`}`;
+  return `<div class="ligne">${lignePlat({ act: 'repas', id: r.id, emoji: rec ? rec.emoji : '🍽️', nom: r.nom, sous })}${cochable ? `<button class="coche" data-act="cocher" data-id="${r.id}" ${pression(r.mange)} aria-label="${esc(r.nom)} : mangé">✓</button>` : ''}</div>`;
+}
+
+/** Anneau et macros. Dès qu'un repas est mangé, le plein montre le mangé et le pâle ce qui reste prévu. */
+function carteApports(repas, b, bas = '') {
+  const manges = repas.filter((r) => r.mange), prevu = bilan(repas);
+  const suivi = manges.length > 0 || ui.onglet === 'journal', t = suivi ? bilan(manges) : prevu;
+  const tour = 2 * Math.PI * 52, pc = (x, k) => Math.min(x[k] / (b[k] || 1), 1);
+  const arc = (classe, part) => (part > 0 ? `<circle class="${classe}" cx="62" cy="62" r="52" stroke-dasharray="${tour}" stroke-dashoffset="${tour * (1 - part)}"/>` : '');
+  const macro = (nom, k) => `<div class="macro nb"><div class="ligne entre"><span>${nom}</span><span><b>${n0(t[k])}</b> / ${n0(b[k])} g</span></div><div class="jauge" style="--c:var(--${k})"><i class="prevu" style="width:${pc(prevu, k) * 100}%"></i><i style="width:${pc(t, k) * 100}%"></i></div></div>`;
+  const reste = repas.length - manges.length;
+  return `<section class="carte" aria-label="${suivi ? 'Apports mangés' : 'Apports prévus'}">
+    <div class="energie">
+      <div class="anneau nb"><svg viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="52"/>${suivi ? arc('prevu', pc(prevu, 'kcal')) : ''}${arc('plein', pc(t, 'kcal'))}</svg><div><b>${n0(t.kcal)}</b><span>kcal ${suivi ? 'mangées' : 'prévues'}</span><span>sur ${n0(b.kcal)}</span></div></div>
+      <div class="macros">${macro('Protéines', 'prot')}${macro('Glucides', 'gluc')}${macro('Lipides', 'lip')}</div>
+    </div>
+    ${suivi && reste ? `<p class="petit nb">Avec ${reste > 1 ? `les ${reste} repas encore prévus` : 'le repas encore prévu'} : ${resume(prevu)}.</p>` : ''}
+    ${bas ? `<p class="petit">${bas}</p>` : ''}
+  </section>`;
+}
+
 // ---------- Accueil ----------
 function vueAccueil() {
   const cle = cleActive(), j = jour(cle), b = besoins(etat.profil, j.sport);
-  const t = additionner(j.repas.map((r) => apports(r.items)));
-  const tour = 2 * Math.PI * 52, part = Math.min(t.kcal / b.kcal, 1);
+  const t = bilan(j.repas);
   const creneaux = ORDRE.filter((c) => creneauxDuJour(etat.profil, j).includes(c) || j.repas.some((r) => r.creneau === c));
   const complet = creneauxDuJour(etat.profil, j).every((c) => j.repas.some((r) => r.creneau === c));
   const ecart = (t.kcal - b.kcal) / b.kcal;
@@ -105,17 +149,10 @@ function vueAccueil() {
   if (conflit) note = 'Un repas prévu contient un aliment que ton profil exclut.';
   else if (complet && Math.abs(ecart) > 0.08) note = `Tes repas sont ${n0(Math.abs(t.kcal - b.kcal))} kcal ${ecart > 0 ? 'au-dessus' : 'en dessous'} de ton objectif du jour.`;
   else if (complet && t.prot < b.prot * 0.85) note = `Il manque environ ${n0(b.prot - t.prot)} g de protéines pour atteindre ton repère du jour.`;
-  const macro = (nom, k, c) => `<div class="macro nb"><div class="ligne entre"><span>${nom}</span><span><b>${n0(t[k])}</b> / ${b[k]} g</span></div><div class="jauge" style="--c:var(--${c})"><i style="width:${Math.min(t[k] / b[k] * 100, 100)}%"></i></div></div>`;
   return `
   <header class="entete"><p class="petit">${dateLongue(cle)}</p><h1>Au menu</h1></header>
   ${choixJour()}
-  <section class="carte" aria-label="Apports prévus">
-    <div class="energie">
-      <div class="anneau nb"><svg viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="52"/><circle class="plein" cx="62" cy="62" r="52" stroke-dasharray="${tour}" stroke-dashoffset="${tour * (1 - part)}" ${t.kcal ? '' : 'style="stroke:none"'}/></svg><div><b>${n0(t.kcal)}</b>sur ${n0(b.kcal)} kcal</div></div>
-      <div class="macros">${macro('Protéines', 'prot', 'prot')}${macro('Glucides', 'gluc', 'gluc')}${macro('Lipides', 'lip', 'lip')}</div>
-    </div>
-    <p class="petit">${b.sport ? `Dont ${n0(b.sport)} kcal pour ton sport. ` : ''}Repère d’eau : ${b.eau.toLocaleString('fr-FR')} l. Ce sont des estimations.</p>
-  </section>
+  ${carteApports(j.repas, b, `${b.sport ? `Dont ${n0(b.sport)} kcal pour ton sport. ` : ''}Repère d’eau : ${b.eau.toLocaleString('fr-FR')} l. Ce sont des estimations.`)}
   <section class="carte">
     <div class="ligne entre"><h2>Sport et temps</h2><button class="lien" data-act="journee">Modifier</button></div>
     <p>${j.sport.length ? j.sport.map((s) => `${SPORTS[s.type].emoji} ${SPORTS[s.type].nom}, ${s.heure.replace(':', ' h ')}, ${s.duree} min`).join('<br>') : 'Repos, aucune séance indiquée.'}</p>
@@ -125,11 +162,11 @@ function vueAccueil() {
     <h2>Repas</h2>
     <div class="liste">${creneaux.map((c) => {
     const repas = j.repas.filter((r) => r.creneau === c);
-    return `<div class="liste"><p class="petit">${CRENEAUX[c].nom}</p>${repas.map((r) => lignePlat({ act: 'repas', id: r.id, emoji: r.recette ? RECETTE[r.recette].emoji : '🍽️', nom: r.nom, sous: `${resume(apports(r.items))}${r.recette ? ` · ${RECETTE[r.recette].temps} min` : ''}${r.garde ? ' · gardé' : ''}` })).join('') || `<button class="lien" style="text-align:left" data-act="idee-creneau" data-v="${c}">Choisir un plat</button>`}</div>`;
+    return `<div class="liste"><p class="petit">${CRENEAUX[c].nom}</p>${repas.map((r) => ligneRepas(r, ui.decalage === 0)).join('') || `<button class="lien" style="text-align:left" data-act="idee-creneau" data-v="${c}">Choisir un plat</button>`}</div>`;
   }).join('')}</div>
     <button class="btn" data-act="composer" data-v="1">${j.repas.length ? 'Proposer d’autres plats' : 'Composer cette journée'}</button>
     ${ui.decalage === 0 ? '<button class="btn second" data-act="composer" data-v="2">Composer aujourd’hui et demain</button>' : ''}
-    <button class="lien" data-act="libre">Ajouter un repas libre</button>
+    <button class="lien" data-act="ajout">Ajouter un autre repas</button>
   </section>`;
 }
 
@@ -139,7 +176,7 @@ function composerJours(nb) {
   // Les plats affichés comptent comme récents : redemander donne autre chose.
   const r = recents(cles[0]);
   for (const c of cles) r.delete(c);
-  for (const j of jours) for (const x of j.repas) if (x.recette && !x.garde) r.set(x.recette, 1);
+  for (const j of jours) for (const x of j.repas) if (x.recette && !x.garde && !x.mange) r.set(x.recette, 1);
   const { repas, manques } = composer(etat.profil, jours, { recents: r, favoris: etat.favoris });
   cles.forEach((c, i) => { jourEcrit(c).repas = repas[i]; });
   sauver();
@@ -204,7 +241,7 @@ function vueIdees() {
 }
 function mettreAuMenu(id, creneau, items) {
   const j = jourEcrit();
-  j.repas = trier([...j.repas.filter((r) => r.creneau !== creneau || !r.recette), { ...repasDepuis(creneau, { recette: RECETTE[id], items }), garde: true }]);
+  j.repas = trier([...j.repas.filter((r) => r.creneau !== creneau || !r.recette || r.mange), { ...repasDepuis(creneau, { recette: RECETTE[id], items }), garde: true }]);
   sauver();
   fermer();
   rendre();
@@ -214,7 +251,10 @@ function mettreAuMenu(id, creneau, items) {
 // ---------- Fiche recette ----------
 const listeIngredients = (items, fois = 1) => `<ul class="ingredients">${items.map(({ a, g }) => `<li><span>${esc(ALIMENTS[a].nom)}</span><span class="nb"><b>${mesurePrecise(a, g * fois)}</b><br><span class="petit">${mesurePratique(a, g * fois)}</span></span></li>`).join('')}</ul>`;
 const etapes = (r) => `<section class="carte"><h3>Préparation</h3><p class="petit">${r.prep} min de préparation${r.cuisson ? `, ${r.cuisson} min de cuisson` : ', sans cuisson'} · ${DIFFICULTES[r.diff].toLowerCase()}</p><ol class="etapes">${r.etapes.map((e) => `<li>${esc(e)}</li>`).join('')}</ol></section>`;
-const infos = (items) => { const al = allergenes(items); return `<p class="petit">Allergènes d’après les ingrédients : ${al.length ? al.map((a) => ALLERGENES[a].toLowerCase()).join(', ') : 'aucun repéré'}. Vérifie toujours les étiquettes.<br>Coût estimé : ${euros(cout(items))} par portion.</p>`; };
+const infos = (items) => {
+  const al = allergenes(items), inconnus = items.map((i) => ALIMENTS[i.a]).filter((a) => a.produit && !a.produit.allConnus);
+  return `<p class="petit">Allergènes d’après les ingrédients : ${al.length ? al.map((a) => ALLERGENES[a].toLowerCase()).join(', ') : 'aucun repéré'}.${inconnus.length ? ` Non renseignés pour ${inconnus.map((a) => esc(a.nom)).join(', ')}.` : ''} Vérifie toujours les étiquettes.<br>Coût estimé : ${euros(cout(items))} par portion${coutComplet(items) ? '' : ', sans les produits scannés'}.</p>`;
+};
 
 function ficheRecette(id, items, creneau) {
   const r = RECETTE[id];
@@ -243,7 +283,7 @@ function ficheRepas(id) {
     if (!r) return titreFeuille('Repas supprimé');
     const rec = r.recette && RECETTE[r.recette];
     let autres = '';
-    if (remplacer) {
+    if (remplacer && !r.mange) {
       const j = jour(), fixes = j.repas.filter((x) => x.id !== id);
       const cible = cibles(etat.profil, { ...j }, fixes.filter((x) => x.creneau !== r.creneau))[r.creneau];
       const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
@@ -252,43 +292,207 @@ function ficheRepas(id) {
     }
     return `${titreFeuille(r.nom, `${CRENEAUX[r.creneau].nom}${rec ? ` · ${rec.temps} min` : ' · repas libre'}`)}
     <section class="carte">${quatre(apports(r.items))}</section>
-    <div class="puces"><button class="puce" data-act="remplacer" ${pression(remplacer)}>Remplacer</button><button class="puce" data-act="garder" ${pression(r.garde)}>${r.garde ? 'Gardé' : 'Garder ce plat'}</button><button class="puce" data-act="supprimer-repas">Supprimer</button></div>
+    ${cleActive() <= cleDate() ? `<button class="btn ${r.mange ? 'second' : ''}" data-act="cocher" data-id="${r.id}">${r.mange ? 'Finalement, pas mangé' : 'J’ai mangé ce repas'}</button>${r.mange ? '' : '<p class="petit">Tu as mangé autre chose ou une autre quantité ? Corrige les ingrédients avant de valider.</p>'}` : ''}
+    <div class="puces">${r.mange ? '' : `<button class="puce" data-act="remplacer" ${pression(remplacer)}>Remplacer</button>${rec ? `<button class="puce" data-act="garder" ${pression(r.garde)}>${r.garde ? 'Gardé' : 'Garder ce plat'}</button>` : ''}`}<button class="puce" data-act="vers-modele">Enregistrer dans mes repas</button><button class="puce" data-act="supprimer-repas">Supprimer</button></div>
     ${autres}
     <section class="carte"><div class="ligne entre"><h3>Ingrédients</h3><button class="lien" data-act="modifier">${modifier ? 'Terminer' : 'Modifier'}</button></div>
       ${modifier ? `<ul class="ingredients">${r.items.map(({ a, g }, i) => `<li><span>${esc(ALIMENTS[a].nom)}</span><span class="ligne"><input type="text" inputmode="numeric" value="${g}" data-chg="quantite" data-v="${i}" aria-label="Quantité de ${esc(ALIMENTS[a].nom)} en ${ALIMENTS[a].ml ? 'ml' : 'g'}">${ALIMENTS[a].ml ? 'ml' : 'g'}<button class="rond" data-act="oter-ingredient" data-v="${i}" aria-label="Retirer ${esc(ALIMENTS[a].nom)}">✕</button></span></li>`).join('')}</ul>
-      <label class="champ">Ajouter un ingrédient<select data-chg="ajouter-ingredient">${optionsAliments()}</select></label>` : `${listeIngredients(r.items)}${infos(r.items)}`}</section>
+      <label class="champ">Ajouter un ingrédient<select data-chg="ajouter-ingredient">${optionsAliments(true)}</select></label>` : `${listeIngredients(r.items)}${infos(r.items)}`}</section>
     ${rec ? etapes(rec) : ''}`;
   };
   f.id = id;
   f.basculer = (quoi) => { if (quoi === 'modifier') modifier = !modifier; else remplacer = !remplacer; };
   ouvrir(f);
 }
-const optionsAliments = () => '<option value="">Choisir un aliment</option>' + Object.values(ALIMENTS).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map((a) => `<option value="${a.id}">${esc(a.nom)}</option>`).join('');
+const optionsAliments = (produits) => '<option value="">Choisir un aliment</option>' + Object.values(ALIMENTS).filter((a) => produits || !a.produit).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map((a) => `<option value="${a.id}">${esc(a.nom)}</option>`).join('');
 
-// ---------- Repas libre ----------
-function feuilleLibre() {
-  const h = new Date().getHours();
-  const b = { nom: '', creneau: h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'collation' : 'diner', items: [] };
-  const f = () => `${titreFeuille('Repas libre', 'Mange ce que tu veux, les totaux suivent.')}
-  <section class="carte"><label class="champ">Nom<input data-chg="libre-nom" value="${esc(b.nom)}" maxlength="80" placeholder="Par exemple : resto entre amis"></label>
-  <label class="champ">Moment<select data-chg="libre-creneau">${options(CRENEAUX, b.creneau)}</select></label></section>
+// ---------- Ajouter un repas ----------
+const momentActuel = () => { const h = new Date().getHours(); return h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'collation' : 'diner'; };
+const favorisDabord = (l) => [...l].sort((a, b) => b.favori - a.favori || a.nom.localeCompare(b.nom, 'fr'));
+const ligneModele = (m, act) => lignePlat({ act, id: m.id, emoji: m.favori ? '⭐' : '🍱', nom: m.nom, sous: resume(apports(m.items)) });
+
+/** Derniers repas mangés, sans doublon, du plus récent au plus ancien. */
+function repasRecents(max = 8) {
+  const vus = new Map();
+  for (const cle of Object.keys(etat.jours).sort().reverse()) {
+    for (const r of etat.jours[cle].repas) if (r.mange && r.items.length && !vus.has(r.nom)) vus.set(r.nom, { ...r, cle });
+    if (vus.size >= max) break;
+  }
+  return [...vus.values()].slice(0, max);
+}
+function feuilleAjout() {
+  const recents = repasRecents();
+  return `${titreFeuille('Ajouter un repas', dateLongue(cleActive()))}
+  <button class="btn" data-act="scanner">Scanner un produit</button>
+  <button class="btn second" data-act="libre">Composer un repas libre</button>
+  ${etat.modeles.length ? `<section class="carte"><h3>Mes repas</h3><div class="liste">${favorisDabord(etat.modeles).map((m) => ligneModele(m, 'reprendre-modele')).join('')}</div></section>` : ''}
+  ${recents.length ? `<section class="carte"><h3>Mangés récemment</h3><div class="liste">${recents.map((r) => lignePlat({ act: 'reprendre-repas', id: r.id, plus: `data-v="${r.cle}"`, emoji: r.recette ? RECETTE[r.recette].emoji : '🍽️', nom: r.nom, sous: resume(apports(r.items)) })).join('')}</div></section>` : ''}`;
+}
+
+const copier = (items) => items.map(({ a, g }) => ({ a, g }));
+const brouillonRepas = (o = {}) => ({ type: 'repas', nom: '', creneau: momentActuel(), items: [], mange: ui.onglet === 'journal', garder: false, recette: null, ...o });
+
+/** Éditeur commun aux repas libres et aux modèles « Mes repas ». */
+function editeur(b) {
+  const modele = b.type === 'modele', futur = cleActive() > cleDate();
+  const f = () => `${titreFeuille(modele ? (b.id ? 'Mon repas' : 'Nouveau repas') : 'Repas libre', modele ? 'Un modèle à réutiliser quand tu veux.' : dateLongue(cleActive()))}
+  <section class="carte"><label class="champ">Nom<input data-chg="libre-nom" value="${esc(b.nom)}" maxlength="80" placeholder="Par exemple : bol du matin"></label>
+  ${modele ? '' : `<label class="champ">Moment<select data-chg="libre-creneau">${options(CRENEAUX, b.creneau)}</select></label>`}</section>
   <section class="carte"><h3>Aliments</h3>
   ${b.items.length ? `<ul class="ingredients">${b.items.map(({ a, g }, i) => `<li><span>${esc(ALIMENTS[a].nom)}<br><span class="petit">${mesurePratique(a, g)}</span></span><span class="ligne"><input type="text" inputmode="numeric" value="${g}" data-chg="libre-g" data-v="${i}" aria-label="Quantité de ${esc(ALIMENTS[a].nom)}">${ALIMENTS[a].ml ? 'ml' : 'g'}<button class="rond" data-act="libre-oter" data-v="${i}" aria-label="Retirer ${esc(ALIMENTS[a].nom)}">✕</button></span></li>`).join('')}</ul>${quatre(apports(b.items))}` : ''}
-  <label class="champ">Ajouter un aliment<select data-chg="libre-ajout">${optionsAliments()}</select></label>
-  <p class="petit">Les poids des féculents sont donnés crus.</p></section>
-  <button class="btn" data-act="libre-valider">Ajouter au menu</button>`;
+  <label class="champ">Ajouter un aliment<input type="search" data-inp="aliment" placeholder="Riz, poulet, banane…" autocomplete="off"></label>
+  <div id="aliments">${resultatsAliments('')}</div>
+  <button class="btn second" data-act="scanner">Scanner un produit</button>
+  <p class="petit">Les poids des féculents, viandes et poissons sont donnés crus.</p></section>
+  ${modele ? `<div class="puces"><button class="puce" data-act="modele-favori" ${pression(b.favori)}>⭐ Favori</button>${b.id ? '<button class="puce" data-act="modele-supprimer">Supprimer</button>' : ''}</div>
+  <button class="btn" data-act="modele-valider">Enregistrer</button>${b.id ? '<button class="btn second" data-act="modele-utiliser">Mettre au menu</button>' : ''}`
+    : `<div class="puces">${futur ? '' : `<button class="puce" data-act="libre-mange" ${pression(b.mange)}>Déjà mangé</button>`}<button class="puce" data-act="libre-garder" ${pression(b.garder)}>Enregistrer aussi dans mes repas</button></div>
+  <button class="btn" data-act="libre-valider">${b.mange && !futur ? 'Ajouter au journal' : 'Ajouter au menu'}</button>`}`;
   f.brouillon = b;
   ouvrir(f);
+}
+function resultatsAliments(q) {
+  const mots = sansAccent(q.trim()).split(/\s+/).filter(Boolean);
+  const l = Object.values(ALIMENTS).filter((a) => (mots.length ? mots.every((m) => sansAccent(a.nom).includes(m)) : a.produit?.favori))
+    .sort((a, b) => !!b.produit?.favori - !!a.produit?.favori || a.nom.length - b.nom.length).slice(0, 8);
+  if (!l.length) return mots.length ? '<p class="petit">Aucun aliment trouvé. Essaie un autre mot, ou scanne le produit.</p>' : '';
+  return `<div class="puces">${l.map((a) => `<button class="puce longue" data-act="aliment-ajout" data-id="${a.id}">${a.produit?.favori ? '⭐ ' : '+ '}${esc(a.nom)}</button>`).join('')}</div>`;
+}
+
+// ---------- Scanner ----------
+function feuilleScan(brouillon) {
+  const f = () => `${titreFeuille('Scanner un produit')}
+  <div class="camera"><video playsinline muted></video><div class="cadre" aria-hidden="true"></div></div>
+  <p id="etat-scan" role="status">Ouverture de la caméra…</p>
+  <label class="btn second" style="display:grid;place-items:center;cursor:pointer">Lire depuis une photo<input type="file" accept="image/*" data-chg="scan-photo" class="invisible"></label>
+  <form data-form="code" class="carte"><label class="champ">Ou tape les chiffres du code-barres<input name="code" inputmode="numeric" autocomplete="off" maxlength="16"></label><button class="btn second">Chercher</button></form>
+  ${brouillon ? '<button class="lien" data-act="scan-retour">Revenir au repas</button>' : ''}`;
+  f.brouillon = brouillon;
+  ouvrir(f);
+  const etatScan = (t) => { if (feuille === f) $('#etat-scan').textContent = t; };
+  if (!navigator.mediaDevices?.getUserMedia) return etatScan('La caméra n’est pas disponible ici. Prends une photo ou tape le code.');
+  demarrerScan($('.camera video'), (code) => { if (feuille === f) codeLu(code, brouillon); }).then((arreter) => {
+    if (feuille !== f) return arreter();
+    arretScan = arreter;
+    etatScan('Place le code-barres dans le cadre, à 15 cm environ.');
+  }, (e) => etatScan(e.name === 'NotAllowedError' ? 'L’accès à la caméra est refusé. Autorise-la dans les réglages, ou utilise une photo ou les chiffres.' : 'La caméra ne s’ouvre pas. Utilise une photo ou les chiffres.'));
+}
+
+async function codeLu(brut, brouillon) {
+  const code = normaliser(brut);
+  if (etat.produits[code]) return ficheProduit(etat.produits[code], brouillon);
+  const attente = () => `${titreFeuille('Recherche du produit')}<p role="status">Code ${code}. Je cherche dans Open Food Facts…</p>`;
+  ouvrir(attente);
+  try {
+    const p = await chercherProduit(code);
+    if (feuille !== attente) return;
+    ficheProduit(p || produitVide(code), brouillon, p ? '' : 'Ce produit n’est pas dans la base. Recopie les valeurs de l’étiquette, il sera retenu pour la prochaine fois.');
+  } catch {
+    if (feuille !== attente) return;
+    const f = () => `${titreFeuille('Produit introuvable pour l’instant')}<p>La recherche n’a pas abouti pour le code ${code}. Vérifie ta connexion, ou recopie l’étiquette.</p><button class="btn" data-act="code-reessayer">Réessayer</button><button class="btn second" data-act="code-saisir">Recopier l’étiquette</button>`;
+    f.reessayer = () => codeLu(code, brouillon);
+    f.saisir = () => ficheProduit(produitVide(code), brouillon);
+    ouvrir(f);
+  }
+}
+
+function ficheProduit(source, brouillon = null, message = '') {
+  const p = { ...source };
+  let edition = !p.nom || valeursManquantes(p).length > 0, g = p.portion || 100;
+  const f = () => {
+    const u = p.ml ? 'ml' : 'g', profil = etat.profil;
+    const contient = p.all.filter((a) => profil.allergies.includes(a)), traces = p.traces.filter((a) => profil.allergies.includes(a) && !contient.includes(a));
+    const noms = (l) => l.map((a) => ALLERGENES[a].toLowerCase()).join(', ');
+    const champ = (k, nom, v) => `<label class="champ">${nom}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${v === null ? '' : String(v).replace('.', ',')}"></label>`;
+    return `${titreFeuille(p.nom || 'Nouveau produit', [p.marque, p.quantite].filter(Boolean).map(esc).join(' · '))}
+    ${contient.length ? `<div class="note danger" role="alert"><b>Attention : contient ${noms(contient)}, que tu as indiqué en allergie.</b></div>` : ''}
+    ${traces.length ? `<div class="note" role="alert">Peut contenir des traces de ${noms(traces)}, que tu as indiqué en allergie.</div>` : ''}
+    ${message ? `<div class="note">${message}</div>` : edition && p.source === 'off' && valeursManquantes(p).length ? '<div class="note">Des valeurs manquent dans la base. Complète-les avec l’étiquette.</div>' : ''}
+    ${!edition && incoherent(p) ? '<div class="note">Les calories et les macros de cette fiche ne collent pas entre elles. Compare avec l’étiquette et corrige si besoin.</div>' : ''}
+    ${edition ? `<form data-form="produit" class="carte" novalidate><h3>Pour 100 ${u}</h3>
+      <label class="champ">Nom du produit<input name="nom" maxlength="80" value="${esc(p.nom)}"></label>
+      <div class="deux">${champ('kcal', 'Calories (kcal)', p.kcal)}${champ('prot', 'Protéines (g)', p.prot)}${champ('gluc', 'Glucides (g)', p.gluc)}${champ('lip', 'Lipides (g)', p.lip)}</div>
+      <label class="puce" style="justify-self:start"><input type="checkbox" name="ml" ${p.ml ? 'checked' : ''}>C’est une boisson (ml)</label>
+      <button class="btn">Valider ces valeurs</button></form>`
+    : `<section class="carte"><p class="petit">Pour 100 ${u}</p>${quatre(p)}<button class="lien" data-act="produit-corriger">Corriger les valeurs</button></section>
+      <section class="carte"><label class="ligne entre"><span>Quantité (${u})</span><input class="saisie" style="width:110px;text-align:right" type="text" inputmode="numeric" data-chg="produit-g" value="${g}"></label>
+      ${p.portion ? `<p class="petit">Une portion : ${p.portion} ${u}.</p>` : ''}<p class="nb"><b>${resume({ kcal: p.kcal * g / 100, prot: p.prot * g / 100 })}</b></p>
+      <button class="btn" data-act="produit-ajouter">${brouillon ? 'Ajouter à ce repas' : 'Ajouter à un repas'}</button>
+      <button class="btn second" data-act="produit-favori" ${pression(p.favori)}>${p.favori ? '⭐ Dans tes favoris' : '☆ Ajouter aux favoris'}</button></section>`}
+    <section class="carte"><p>Allergènes : ${p.all.length ? noms(p.all) : p.allConnus ? 'aucun signalé dans la fiche' : 'non renseignés'}.${p.traces.length ? `<br>Traces possibles : ${noms(p.traces)}.` : ''}</p>
+      ${p.ingredients ? `<details><summary>Ingrédients</summary><p class="petit" style="margin-top:8px">${esc(p.ingredients)}</p></details>` : ''}
+      <p class="petit">Code ${p.code}. ${p.source === 'off' ? 'Source : Open Food Facts, base remplie par des bénévoles, licence ODbL. ' : 'Valeurs saisies par toi. '}En cas d’allergie, seule l’étiquette compte.</p></section>`;
+  };
+  const retenir = () => { etat.produits[p.code] = { ...p }; brancherProduits(etat.produits); sauver(); };
+  f.brouillon = brouillon;
+  f.corriger = () => { edition = true; };
+  f.quantite = (x) => { g = x; };
+  f.favori = () => { p.favori = !p.favori; retenir(); };
+  f.valider = (d) => {
+    const v = { ...p, nom: d.get('nom').trim(), ml: d.has('ml'), source: 'saisie' };
+    for (const k of ['kcal', 'prot', 'gluc', 'lip']) v[k] = nombre(d.get(k));
+    const lu = lireProduit(v);
+    if (!lu) return dire('Il faut un nom, des calories (950 au plus) et des macros entre 0 et 100.');
+    if (lu.prot + lu.gluc + lu.lip > 105) return dire('Protéines, glucides et lipides dépassent 100 g au total. Vérifie l’étiquette.');
+    Object.assign(p, lu); edition = false; message = '';
+    retenir();
+    rendre();
+  };
+  f.ajouter = () => {
+    retenir();
+    const b = brouillon || brouillonRepas({ nom: p.nom });
+    b.items.push({ a: idProduit(p.code), g });
+    editeur(b);
+  };
+  ouvrir(f);
+}
+
+// ---------- Journal ----------
+function vueJournal() {
+  const cle = cleActive(), j = jour(cle), b = objectifDu(cle), auj = ui.jourJournal === 0;
+  const manges = j.repas.filter((r) => r.mange), prevus = j.repas.filter((r) => !r.mange);
+  const semaine = Array.from({ length: 7 }, (_, i) => -i).map((d) => {
+    const c = ajouterJours(cleDate(), d), l = jour(c).repas.filter((r) => r.mange);
+    return { d, c, n: l.length, t: bilan(l), o: objectifDu(c) };
+  });
+  const notes = semaine.filter((x) => x.n && x.d < 0);
+  const [a, m, jj] = cle.split('-').map(Number), titre = auj ? 'Aujourd’hui' : ui.jourJournal === -1 ? 'Hier' : new Date(a, m - 1, jj).toLocaleDateString('fr-FR', { weekday: 'long' });
+  return `
+  <header class="ligne entre"><div class="entete"><p class="petit">${dateLongue(cle)}</p><h1 style="text-transform:capitalize">${titre}</h1></div>
+    <div class="ligne"><button class="rond" data-act="journal-aller" data-v="${ui.jourJournal - 1}" aria-label="Jour précédent">‹</button><button class="rond" data-act="journal-aller" data-v="${ui.jourJournal + 1}" aria-label="Jour suivant" ${auj ? 'disabled' : ''}>›</button></div></header>
+  ${carteApports(j.repas, b)}
+  <section class="carte"><h2>Mangé</h2>
+    ${manges.length ? `<div class="liste">${manges.map((r) => `<div><p class="petit">${CRENEAUX[r.creneau].nom}</p>${ligneRepas(r, true)}</div>`).join('')}</div>` : '<p class="petit">Rien de noté ce jour-là. Coche un repas prévu ou ajoute ce que tu as mangé.</p>'}
+    <button class="btn" data-act="ajout">Ajouter un repas</button>
+    <button class="btn second" data-act="scanner">Scanner un produit</button></section>
+  ${prevus.length ? `<section class="carte"><h2>Prévu, pas encore noté</h2><p class="petit">Coche si tu l’as mangé. Ouvre-le d’abord pour corriger les quantités.</p><div class="liste">${prevus.map((r) => `<div><p class="petit">${CRENEAUX[r.creneau].nom}</p>${ligneRepas(r, true)}</div>`).join('')}</div></section>` : ''}
+  <section class="carte"><h2>Sept derniers jours</h2><div class="liste">${semaine.map((x) => `<button class="semaine nb" data-act="journal-aller" data-v="${x.d}"><span class="ligne entre"><span>${x.d === 0 ? 'Aujourd’hui' : x.d === -1 ? 'Hier' : dateLongue(x.c)}</span><span>${x.n ? `<b>${n0(x.t.kcal)}</b> / ${n0(x.o.kcal)} kcal` : 'Non noté'}</span></span><span class="jauge" style="--c:var(--accent)"><i style="width:${x.n ? Math.min(x.t.kcal / x.o.kcal * 100, 100) : 0}%"></i></span></button>`).join('')}</div>
+    ${notes.length ? `<p class="petit nb">Moyenne des jours notés, hors aujourd’hui : ${n0(notes.reduce((s, x) => s + x.t.kcal, 0) / notes.length)} kcal et ${n0(notes.reduce((s, x) => s + x.t.prot, 0) / notes.length)} g de protéines.</p>` : ''}</section>`;
+}
+
+// ---------- Mes repas ----------
+const choixBiblio = () => `<div class="segments">${[['recettes', 'Recettes'], ['miens', 'Mes repas']].map(([k, t]) => `<button data-act="biblio" data-v="${k}" ${pression(ui.biblio === k)}>${t}</button>`).join('')}</div>`;
+function vueMesRepas() {
+  const produits = favorisDabord(Object.values(etat.produits));
+  return `
+  <header class="entete"><h1>Mes repas</h1></header>
+  ${choixBiblio()}
+  <section class="carte">${etat.modeles.length ? `<div class="liste">${favorisDabord(etat.modeles).map((m) => ligneModele(m, 'modele')).join('')}</div>` : '<p>Crée un repas que tu manges souvent, puis réutilise-le en deux touches. Le modifier un jour ne change pas le modèle.</p>'}
+    <button class="btn" data-act="modele-nouveau">Créer un repas</button></section>
+  <section class="carte"><h2>Mes produits</h2>${produits.length ? `<div class="liste">${produits.map((p) => lignePlat({ act: 'produit', id: p.code, emoji: p.favori ? '⭐' : '🏷️', nom: p.nom, sous: `${esc(p.marque)}${p.marque ? '<br>' : ''}${n0(p.kcal)} kcal pour 100 ${p.ml ? 'ml' : 'g'}` })).join('')}</div>` : '<p class="petit">Les produits que tu scannes apparaissent ici, même sans réseau.</p>'}
+    <button class="btn second" data-act="scanner">Scanner un produit</button></section>`;
 }
 
 // ---------- Catalogue ----------
 function vueRecettes() {
+  if (ui.biblio === 'miens') return vueMesRepas();
   const F = ui.filtres;
   const cuisines = Object.fromEntries([...new Set(CATALOGUE.map((r) => r.cuisine))].sort().map((c) => [c, c]));
   const sel = (k, nom, table) => `<label class="champ">${nom}<select data-chg="filtre" data-v="${k}">${options(table, F[k], 'Tous')}</select></label>`;
   const actifs = ['temps', 'type', 'cat', 'cuisine', 'objectif', 'budget', 'diff'].filter((k) => F[k]).length;
   return `
   <header class="entete"><p class="petit">${CATALOGUE.length} recettes</p><h1>Recettes</h1></header>
+  ${choixBiblio()}
   <input class="saisie" type="search" data-inp="q" value="${esc(F.q)}" placeholder="Plat ou ingrédient" aria-label="Rechercher un plat ou un ingrédient">
   <div class="puces"><button class="puce" style="background:${F.favoris ? '' : 'var(--carte)'}" data-act="filtre-favoris" ${pression(F.favoris)}>♥ Favoris</button>${actifs || F.q || F.favoris ? '<button class="lien" data-act="filtres-zero">Tout effacer</button>' : ''}</div>
   <details class="carte" ${ui.filtresOuverts ? 'open' : ''}><summary><b>Filtres</b>${actifs ? ` (${actifs})` : ''}</summary><div class="deux" style="margin-top:14px">
@@ -324,7 +528,7 @@ function vueProfil() {
     <button class="btn second" data-act="exporter">Exporter une sauvegarde</button>
     <label class="btn second" style="display:grid;place-items:center;cursor:pointer">Importer une sauvegarde<input type="file" accept="application/json,.json" data-chg="importer" style="position:absolute;opacity:0;width:1px;height:1px"></label>
     <button class="btn danger" data-act="effacer">Effacer toutes mes données</button></section>
-  <p class="petit">Valeurs nutritionnelles : Anses, table Ciqual. Prix : estimations, non relevés en magasin.</p>`;
+  <p class="petit">Valeurs nutritionnelles : Anses, table Ciqual. Produits scannés : Open Food Facts (licence ODbL), seul le code-barres leur est envoyé. Prix : estimations, non relevés en magasin.</p>`;
 }
 
 function vueFormulaire() {
@@ -375,15 +579,52 @@ const actions = {
   journee: () => ouvrir(feuilleJournee),
   composer: ({ v }) => { if ($('#feuille').open) fermer(); composerJours(+v); },
   'oter-sport': ({ v }) => { jourEcrit().sport.splice(+v, 1); sauver(); rendre(); },
-  libre: feuilleLibre,
+  ajout: () => ouvrir(feuilleAjout),
+  libre: () => editeur(brouillonRepas()),
   'libre-oter': ({ v }) => { feuille.brouillon.items.splice(+v, 1); rendreFeuille(); },
+  'libre-mange': () => { feuille.brouillon.mange = !feuille.brouillon.mange; rendreFeuille(); },
+  'libre-garder': () => { feuille.brouillon.garder = !feuille.brouillon.garder; rendreFeuille(); },
+  'aliment-ajout': ({ id }) => { feuille.brouillon.items.push({ a: id, g: portionUsuelle(id) }); rendreFeuille(); },
   'libre-valider': () => {
     const b = feuille.brouillon;
     if (!b.items.length) return dire('Ajoute au moins un aliment.');
-    const j = jourEcrit();
-    j.repas = trier([...j.repas, { id: nouvelId(), creneau: b.creneau, recette: null, nom: b.nom.trim() || 'Repas libre', items: b.items, garde: true }]);
-    sauver(); fermer(); rendre();
+    const j = jourEcrit(), nom = b.nom.trim() || 'Repas libre', mange = b.mange && cleActive() <= cleDate();
+    j.repas = trier([...j.repas, { id: nouvelId(), creneau: b.creneau, recette: b.recette, nom, items: copier(b.items), garde: true, mange }]);
+    if (b.garder) etat.modeles.push({ id: nouvelId(), nom, favori: false, items: copier(b.items) });
+    sauver(); fermer(); rendre(); dire(mange ? 'Ajouté au journal' : 'Ajouté au menu');
   },
+  cocher: ({ id }) => {
+    const r = trouverRepas(id);
+    r.mange = !r.mange;
+    if (feuille) fermer();
+    sauver(); rendre(); dire(r.mange ? 'Noté dans ton journal' : 'Retiré du mangé');
+  },
+  'reprendre-modele': ({ id }) => { const m = etat.modeles.find((x) => x.id === id); editeur(brouillonRepas({ nom: m.nom, items: copier(m.items) })); },
+  'reprendre-repas': ({ id, v }) => { const r = etat.jours[v].repas.find((x) => x.id === id); editeur(brouillonRepas({ nom: r.nom, recette: r.recette, items: copier(r.items) })); },
+  'vers-modele': () => { const r = trouverRepas(feuille.id); editeur({ type: 'modele', nom: r.nom, favori: false, items: copier(r.items) }); },
+  biblio: ({ v }) => { ui.biblio = v; rendre(); scrollTo(0, 0); },
+  modele: ({ id }) => { const m = etat.modeles.find((x) => x.id === id); editeur({ type: 'modele', id, nom: m.nom, favori: m.favori, items: copier(m.items) }); },
+  'modele-nouveau': () => editeur({ type: 'modele', nom: '', favori: false, items: [] }),
+  'modele-favori': () => { feuille.brouillon.favori = !feuille.brouillon.favori; rendreFeuille(); },
+  'modele-valider': () => {
+    const b = feuille.brouillon;
+    if (!b.nom.trim()) return dire('Donne un nom à ce repas.');
+    if (!b.items.length) return dire('Ajoute au moins un aliment.');
+    const m = { id: b.id || nouvelId(), nom: b.nom.trim(), favori: b.favori, items: copier(b.items) };
+    etat.modeles = b.id ? etat.modeles.map((x) => (x.id === b.id ? m : x)) : [...etat.modeles, m];
+    sauver(); fermer(); rendre(); dire('Enregistré dans mes repas');
+  },
+  'modele-utiliser': () => { const b = feuille.brouillon; ui.decalage = 0; editeur(brouillonRepas({ nom: b.nom, items: copier(b.items) })); },
+  'modele-supprimer': () => { const { id, nom } = feuille.brouillon; confirmer('Supprimer ce repas ?', `« ${esc(nom)} » disparaîtra de tes repas enregistrés. Ton journal ne change pas.`, 'Supprimer', () => { etat.modeles = etat.modeles.filter((m) => m.id !== id); sauver(); fermer(); rendre(); }); },
+  'journal-aller': ({ v }) => { ui.jourJournal = Math.min(0, +v); rendre(); scrollTo(0, 0); },
+  scanner: () => feuilleScan(feuille?.brouillon || null),
+  'scan-retour': () => editeur(feuille.brouillon),
+  'code-reessayer': () => feuille.reessayer(),
+  'code-saisir': () => feuille.saisir(),
+  produit: ({ id }) => ficheProduit(etat.produits[id]),
+  'produit-corriger': () => { feuille.corriger(); rendreFeuille(); },
+  'produit-favori': () => { feuille.favori(); rendre(); },
+  'produit-ajouter': () => feuille.ajouter(),
   'idee-creneau': ({ v }) => { ui.onglet = 'idees'; ui.idee = { ...ui.idee, creneau: v, page: 0 }; rendre(); },
   'idee-cat': ({ v }) => { ui.idee.cat = v; ui.idee.page = 0; rendre(); },
   'idee-suite': () => { ui.idee.page++; rendre(); },
@@ -427,7 +668,7 @@ const actions = {
   annuler: () => { ui.edition = false; rendre(); scrollTo(0, 0); },
   accepter: ({ id }) => { ui.refuses = ui.refuses.filter((a) => a !== id); $('#refuses').innerHTML = pucesRefuses(); },
   exporter,
-  effacer: () => confirmer('Tout effacer ?', 'Ton profil, tes repas et tes favoris seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
+  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancherProduits({}); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
   confirmer: () => feuille.suite(),
 };
 
@@ -439,7 +680,16 @@ const changements = {
   'ajouter-ingredient': (el) => { if (!el.value) return; const r = trouverRepas(feuille.id); r.items.push({ a: el.value, g: portionUsuelle(el.value) }); r.garde = true; sauver(); rendre(); },
   'libre-nom': (el) => { feuille.brouillon.nom = el.value; },
   'libre-creneau': (el) => { feuille.brouillon.creneau = el.value; },
-  'libre-ajout': (el) => { if (el.value) { feuille.brouillon.items.push({ a: el.value, g: portionUsuelle(el.value) }); rendreFeuille(); } },
+  'produit-g': (el) => { const g = quantite(el); if (g) feuille.quantite(g); rendreFeuille(); },
+  'scan-photo': async (el) => {
+    const f = feuille, fichier = el.files[0];
+    if (!fichier) return;
+    $('#etat-scan').textContent = 'Lecture de la photo…';
+    let code = null;
+    try { code = await scannerPhoto(fichier); } catch { /* image illisible : même message */ }
+    if (feuille !== f) return;
+    if (code) codeLu(code, f.brouillon); else { el.value = ''; $('#etat-scan').textContent = 'Aucun code lu. Prends la photo de face, bien nette, ou tape les chiffres.'; }
+  },
   'libre-g': (el) => { const g = quantite(el); if (g) feuille.brouillon.items[+el.dataset.v].g = g; rendreFeuille(); },
   filtre: (el) => { ui.filtres[el.dataset.v] = el.value; ui.filtresOuverts = true; rendre(); },
   refuser: (el) => { if (el.value && !ui.refuses.includes(el.value)) ui.refuses.push(el.value); el.value = ''; $('#refuses').innerHTML = pucesRefuses(); },
@@ -449,10 +699,16 @@ const changements = {
     if (!f) return;
     let nouveau;
     try { nouveau = lireEtat(JSON.parse(await f.text())); } catch { return dire('Ce fichier n’est pas une sauvegarde valable. Rien n’a changé.'); }
-    confirmer('Remplacer tes données ?', `La sauvegarde contient ${Object.keys(nouveau.jours).length} jour(s). Elle remplacera tout ce qui est sur cet appareil.`, 'Remplacer', () => { etat = nouveau; ui.edition = !etat.profil; sauver(); fermer(); rendre(); dire('Sauvegarde importée'); });
+    confirmer('Remplacer tes données ?', `La sauvegarde contient ${Object.keys(nouveau.jours).length} jour(s). Elle remplacera tout ce qui est sur cet appareil.`, 'Remplacer', () => { etat = nouveau; brancherProduits(etat.produits); ui.edition = !etat.profil; sauver(); fermer(); rendre(); dire('Sauvegarde importée'); });
   },
 };
 const formulaires = {
+  code: (d) => {
+    const code = d.get('code').replace(/\D/g, '');
+    if (!codeValide(code)) return dire('Ce code n’est pas valable. Il a 8, 12 ou 13 chiffres.');
+    codeLu(code, feuille.brouillon);
+  },
+  produit: (d) => feuille.valider(d),
   sport: (d) => {
     const s = { type: d.get('type'), intensite: +d.get('intensite'), heure: d.get('heure'), duree: Math.round(nombre(d.get('duree'))) };
     if (!s.heure || !(s.duree >= 5 && s.duree <= 600)) return dire('Indique une heure et une durée entre 5 et 600 minutes.');
@@ -476,12 +732,20 @@ const formulaires = {
 
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act](el.dataset); });
 document.addEventListener('change', (e) => { const el = e.target.closest('[data-chg]'); if (el) changements[el.dataset.chg](el); });
-document.addEventListener('input', (e) => { if (e.target.dataset.inp === 'q') { ui.filtres.q = e.target.value; $('#resultats').innerHTML = resultats(); } });
+document.addEventListener('input', (e) => { if (e.target.dataset.inp === 'q') { ui.filtres.q = e.target.value; $('#resultats').innerHTML = resultats(); } else if (e.target.dataset.inp === 'aliment') $('#aliments').innerHTML = resultatsAliments(e.target.value); });
 document.addEventListener('submit', (e) => { const f = e.target.dataset.form; if (f) { e.preventDefault(); formulaires[f](new FormData(e.target), e.target); } });
 
 // Au retour dans l'app après minuit, « aujourd'hui » doit suivre la date.
 let dateVue = cleDate();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && dateVue !== cleDate()) { dateVue = cleDate(); ui.decalage = 0; if (!ui.edition) rendre(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && arretScan) fermer(); // la caméra ne reste pas allumée en arrière-plan
+  if (!document.hidden && dateVue !== cleDate()) { dateVue = cleDate(); ui.decalage = 0; ui.jourJournal = 0; if (!ui.edition) rendre(); }
+});
 
 rendre();
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+// En local, le mode hors ligne ne s'active qu'avec ?sw, pour toujours voir la dernière version.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
+  const dejaActif = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (dejaActif) dire('Nouvelle version prête. Ferme et rouvre l’app pour l’utiliser.'); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}

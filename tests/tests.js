@@ -1,13 +1,18 @@
 import { ALIMENTS } from '../js/data/aliments.js';
 import { besoins, kcalSport, metabolismeBase } from '../js/domaine/besoins.js';
-import { adapter, apports, compatible, additionner, mesurePratique, mesurePrecise } from '../js/domaine/cuisine.js';
+import { adapter, allergenes, apports, cout, coutComplet, compatible, additionner, mesurePratique, mesurePrecise } from '../js/domaine/cuisine.js';
 import { CATALOGUE, RECETTE, candidats, cibles, composer, creneauxDuJour, tempsPour } from '../js/domaine/planning.js';
+import { codeValide, lireImage, lireLigne, normaliser } from '../js/domaine/codebarres.js';
+import { brancherProduits, chercherProduit, depuisOFF, idProduit, incoherent, lireProduit, valeursManquantes } from '../js/domaine/produits.js';
 import { ajouterJours, cleDate, ecartJours, lireEtat } from '../js/stockage.js';
 
 const lignes = [];
 let rates = 0;
 function test(nom, f) {
   try { const info = f(); lignes.push(`ok  ${nom}${info ? ` (${info})` : ''}`); } catch (e) { rates++; lignes.push(`KO  ${nom} : ${e.message}`); }
+}
+async function testA(nom, f) {
+  try { const info = await f(); lignes.push(`ok  ${nom}${info ? ` (${info})` : ''}`); } catch (e) { rates++; lignes.push(`KO  ${nom} : ${e.message}`); }
 }
 const vrai = (x, m = 'attendu vrai') => { if (!x) throw new Error(m); };
 const egal = (a, b) => vrai(JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)} au lieu de ${JSON.stringify(b)}`);
@@ -155,6 +160,146 @@ test('Sauvegarde : aller-retour et fichier douteux', () => {
   jette(() => lireEtat({})); jette(() => lireEtat({ ...e, profil: { ...e.profil, poids: 'lourd' } }));
   const sale = lireEtat({ ...e, jours: { '2026-12-30': { sport: [{ ...foot, heure: '<b>' }], repas: [{ creneau: 'dej', items: [{ a: 'constructor', g: 1 }, { a: 'riz', g: -4 }] }] } } });
   egal(sale.jours['2026-12-30'].sport, []); egal(sale.jours['2026-12-30'].repas[0].items, []);
+});
+
+// ---------- Lot 2 ----------
+const LARGEURS = ['3211', '2221', '2122', '1411', '1132', '1231', '1114', '1312', '1213', '3112'];
+const PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+/** Dessine un code en modules (1 = noir), marges comprises. */
+function modules(code) {
+  const c = [...code].map(Number), huit = c.length === 8, bits = Array(11).fill(0);
+  const ajouter = (w, noir) => { for (const x of w) { for (let i = 0; i < +x; i++) bits.push(noir ? 1 : 0); noir = !noir; } };
+  ajouter('111', true);
+  const gauche = huit ? c.slice(0, 4) : c.slice(1, 7), droite = huit ? c.slice(4) : c.slice(7);
+  gauche.forEach((d, i) => ajouter(!huit && PAR[c[0]][i] === 'G' ? [...LARGEURS[d]].reverse() : LARGEURS[d], false));
+  ajouter('11111', false);
+  droite.forEach((d) => ajouter(LARGEURS[d], true));
+  ajouter('111', true);
+  return [...bits, ...Array(11).fill(0)];
+}
+/** Ligne de pixels réaliste : échelle, flou, bruit, éclairage inégal, marge irrégulière. */
+function photographier(code, alea, { echelle = 3.3, flou = 0.6, bruit = 12 } = {}) {
+  const m = modules(code), n = Math.round(m.length * echelle) + 160, r = [];
+  for (let x = 0; x < n; x++) {
+    let s = 0;
+    for (let k = -4; k <= 4; k++) { const v = m[Math.floor((x - 80) / echelle + k * flou / 4)] ?? 0; s += v ? 45 : 215; }
+    r.push(s / 9 * (0.75 + 0.25 * x / n) + (alea() - 0.5) * 2 * bruit);
+  }
+  return Float32Array.from(r);
+}
+const cle = (s) => { const t = [...s].reverse().reduce((a, x, i) => a + x * (i % 2 ? 1 : 3), 0); return s + (10 - t % 10) % 10; };
+const codeAuHasard = (alea, n) => cle(Array.from({ length: n - 1 }, () => Math.floor(alea() * 10)).join(''));
+
+test('Code-barres : clé de contrôle', () => {
+  vrai(codeValide('3017620422003') && codeValide('96385074') && codeValide('036000291452'));
+  vrai(!codeValide('3017620422004') && !codeValide('123') && !codeValide(''));
+  egal(normaliser('036000291452'), '0036000291452');
+});
+test('Code-barres : lecture avec flou, bruit et tailles variées', () => {
+  const alea = hasard(11);
+  let lus = 0, faux = 0, total = 0;
+  for (let i = 0; i < 240; i++) {
+    const code = codeAuHasard(alea, i % 4 ? 13 : 8);
+    const ligne = photographier(code, alea, { echelle: 2.4 + alea() * 5, flou: alea() * 0.7, bruit: 4 + alea() * 10 });
+    if (i % 2) ligne.reverse();
+    const lu = lireLigne(ligne);
+    total++;
+    if (lu === code) lus++; else if (lu) faux++;
+  }
+  vrai(lus / total >= 0.9, `${lus} sur ${total}`);
+  vrai(faux <= 2, `${faux} lectures fausses`);
+  return `${lus} lus sur ${total} en une seule ligne, ${faux} faux`;
+});
+test('Code-barres : aucune invention sur une image sans code', () => {
+  const alea = hasard(5);
+  for (let i = 0; i < 25; i++) {
+    const width = 500, height = 60, data = new Uint8ClampedArray(width * height * 4);
+    // Motifs verticaux irréguliers, le cas le plus trompeur (texte, rayures).
+    let v = 200, reste = 0; const col = [];
+    for (let x = 0; x < width; x++) { if (reste-- <= 0) { v = v > 120 ? 40 : 210; reste = 2 + alea() * 12; } col.push(v); }
+    for (let k = 0; k < width * height; k++) { const g = col[k % width] + (alea() - 0.5) * 30; data[k * 4] = data[k * 4 + 1] = data[k * 4 + 2] = g; data[k * 4 + 3] = 255; }
+    egal(lireImage({ data, width, height }), null);
+  }
+});
+test('Code-barres : image inclinée', () => {
+  const m = modules('3017620422003'), t = document.createElement('canvas'), c = t.getContext('2d');
+  t.width = 700; t.height = 320;
+  for (const [angle, vertical] of [[0, false], [6, false], [-10, false], [90, true]]) {
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#ddd'; c.fillRect(0, 0, 700, 320);
+    c.translate(350, 160); c.rotate(angle * Math.PI / 180); c.fillStyle = '#222';
+    const e = vertical ? 2.4 : 4;
+    m.forEach((b, i) => { if (b) c.fillRect((i - m.length / 2) * e, -70, e, 140); });
+    egal(lireImage(c.getImageData(0, 0, 700, 320), { lignes: 30, vertical }), '3017620422003');
+  }
+});
+
+const REPONSE = { product_name: 'Yaourt', product_name_fr: 'Yaourt nature', brands: 'Marque', quantity: '4 x 125 g', serving_quantity: '125', ingredients_text: 'milk', allergens_tags: ['en:milk', 'en:lupin'], traces_tags: ['en:nuts'], nutriments: { energy_100g: 251, proteins_100g: 4, carbohydrates_100g: 5, fat_100g: 2.5 } };
+test('Produit : lecture d’Open Food Facts', () => {
+  const p = depuisOFF('3017620422003', REPONSE);
+  egal([p.nom, p.kcal, p.portion, p.all, p.traces, p.ml], ['Yaourt nature', 60, 125, ['lait'], ['coque'], false]);
+  egal(valeursManquantes(p), []); vrai(!incoherent(p));
+  vrai(depuisOFF('3017620422003', { ...REPONSE, quantity: '33 cl' }).ml);
+});
+test('Produit : une valeur absente ou absurde n’est jamais inventée', () => {
+  egal(valeursManquantes(depuisOFF('3017620422003', { product_name: 'X' })), ['kcal', 'prot', 'gluc', 'lip']);
+  egal(depuisOFF('3017620422003', { ...REPONSE, nutriments: { ...REPONSE.nutriments, proteins_100g: 400 } }).prot, null);
+  vrai(!depuisOFF('3017620422003', { product_name: 'X' }).allConnus);
+  egal(lireProduit({ code: '3017620422003', nom: 'X', kcal: 100 }), null);
+  vrai(incoherent({ kcal: 60, prot: 20, gluc: 60, lip: 10, fib: 0 }));
+});
+test('Produit : calculs, allergènes et prix inconnu', () => {
+  const p = lireProduit(depuisOFF('3017620422003', REPONSE)), id = idProduit(p.code);
+  brancherProduits({ [p.code]: p });
+  proche(apports([{ a: id, g: 250 }]).kcal, 150, 0.01);
+  egal(allergenes([{ a: id, g: 1 }]), ['lait']);
+  vrai(!compatible([{ a: id, g: 1 }], profil({ allergies: ['lait'] })));
+  proche(cout([{ a: id, g: 100 }, { a: 'riz', g: 1000 }]), 1.5, 0.001);
+  vrai(!coutComplet([{ a: id, g: 100 }]) && coutComplet([{ a: 'riz', g: 1 }]));
+  egal(mesurePratique(id, 125), '≈ 1 portion');
+  brancherProduits({}); vrai(!ALIMENTS[id]);
+});
+await testA('Produit : inconnu, panne et réponse normale', async () => {
+  const rep = (status, corps) => async () => ({ status, ok: status < 400, json: async () => corps });
+  egal(await chercherProduit('3017620422003', rep(404)), null);
+  egal(await chercherProduit('3017620422003', rep(200, { status: 0 })), null);
+  egal((await chercherProduit('3017620422003', rep(200, { status: 1, product: REPONSE }))).nom, 'Yaourt nature');
+  let erreur = false; try { await chercherProduit('3017620422003', rep(503)); } catch { erreur = true; } vrai(erreur);
+});
+test('Journal : un repas mangé n’est jamais remplacé', () => {
+  const mange = { id: 'm', creneau: 'dej', recette: 'chili', nom: 'Chili', items: RECETTE.chili.items, garde: false, mange: true };
+  for (let g = 1; g <= 5; g++) {
+    const { repas } = composer(profil(), [jour({ repas: [mange] })], {}, hasard(g));
+    vrai(repas[0].some((r) => r.id === 'm' && r.mange)); egal(repas[0].filter((r) => r.creneau === 'dej').length, 1);
+    vrai(repas[0].filter((r) => r.id !== 'm').every((r) => !r.mange));
+  }
+});
+test('Sauvegarde : les données du lot 1 restent lisibles', () => {
+  const l = lireEtat({ version: 1, profil: profil(), jours: { '2026-12-30': { sport: [foot], temps: {}, repas: [{ id: 'a', creneau: 'dej', recette: 'chili', nom: 'Chili', items: [{ a: 'riz', g: 60 }], garde: true }] } }, favoris: ['chili'] });
+  egal([l.modeles, l.produits, l.favoris], [[], {}, ['chili']]);
+  egal(l.jours['2026-12-30'].repas[0].mange, false); egal(l.jours['2026-12-30'].repas[0].garde, true);
+});
+test('Sauvegarde : journal, mes repas et produits', () => {
+  const p = lireProduit({ ...depuisOFF('3017620422003', REPONSE), favori: true }), id = idProduit(p.code);
+  const e = { version: 1, profil: profil(), favoris: [], produits: { [p.code]: p, faux: { code: '1', nom: '<b>' } },
+    modeles: [{ id: 'z', nom: 'Bol', favori: true, items: [{ a: id, g: 125 }, { a: 'p:999', g: 5 }] }, { nom: 'Vide', items: [] }, null],
+    jours: { '2026-12-29': { cible: { kcal: 2400, prot: 115, gluc: 300, lip: 75 }, repas: [{ creneau: 'dej', nom: 'Bol', items: [{ a: id, g: 125 }], mange: true }] } } };
+  const l = lireEtat(JSON.parse(JSON.stringify(e)));
+  egal(Object.keys(l.produits), [p.code]); vrai(l.produits[p.code].favori);
+  egal(l.modeles.map((m) => [m.nom, m.favori, m.items]), [['Bol', true, [{ a: id, g: 125 }]]]);
+  egal([l.jours['2026-12-29'].cible.kcal, l.jours['2026-12-29'].repas[0].mange, l.jours['2026-12-29'].repas[0].items.length], [2400, true, 1]);
+  egal(lireEtat(JSON.parse(JSON.stringify(l))).modeles[0].items, l.modeles[0].items);
+});
+await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
+  const sw = await (await fetch('../sw.js')).text(), vus = new Set();
+  const suivre = async (chemin) => {
+    if (vus.has(chemin)) return;
+    vus.add(chemin);
+    const base = new URL(`../${chemin}`, location.href), t = await (await fetch(base)).text();
+    for (const [, i] of t.matchAll(/from '(\.[^']+)'/g)) await suivre(new URL(i, base).href.replace(new URL('../', location.href).href, ''));
+  };
+  await suivre('js/app.js');
+  egal([...vus].filter((f) => !sw.includes(`'${f}'`)), []);
+  return `${vus.size} modules`;
 });
 
 document.getElementById('bilan').textContent = `${lignes.length - rates} réussis, ${rates} ratés`;

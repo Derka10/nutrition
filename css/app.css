@@ -52,13 +52,14 @@ main { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) 
 .anneau { width: 124px; flex: none; position: relative; }
 .anneau svg { display: block; transform: rotate(-90deg); }
 .anneau circle { fill: none; stroke-width: 11; stroke: var(--creux); }
+.anneau .prevu { stroke: var(--accent); opacity: .28; stroke-linecap: round; }
 .anneau .plein { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .5s; }
-.anneau div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 13px; color: var(--doux); }
+.anneau div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 12px; line-height: 1.3; color: var(--doux); }
 .anneau b { font-size: 25px; letter-spacing: -.02em; color: var(--texte); line-height: 1.1; }
 .macros { flex: 1; display: grid; gap: 10px; min-width: 0; }
 .macro { font-size: 14px; display: grid; gap: 4px; }
-.jauge { height: 6px; border-radius: 3px; background: var(--creux); overflow: hidden; }
-.jauge i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+.jauge { position: relative; height: 6px; border-radius: 3px; background: var(--creux); overflow: hidden; }
+.jauge i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--c); }
 
 .plat { display: flex; gap: 14px; align-items: center; text-align: left; width: 100%; min-width: 0; }
 .vignette { width: 62px; height: 62px; border-radius: 17px; background: var(--accent-pale); display: grid; place-items: center; font-size: 32px; flex: none; }
@@ -104,4 +105,18 @@ dialog::backdrop { background: #0007; }
 
 #message { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 86px); transform: translateX(-50%); background: var(--texte); color: var(--fond); padding: 12px 18px; border-radius: 15px; font-size: 15px; width: max-content; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; transition: opacity .2s; }
 #message.visible { opacity: 1; }
+.jauge .prevu { opacity: .3; }
+
+.coche { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--trait); color: transparent; font-weight: 700; flex: none; margin-left: auto; }
+.coche[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+.ligne > .plat { flex: 1; }
+.semaine { display: grid; gap: 7px; width: 100%; text-align: left; font-size: 15px; }
+.rond:disabled { opacity: .35; cursor: default; }
+.puce.longue { white-space: normal; text-align: left; padding: 8px 14px; flex: 0 1 auto; }
+.note.danger { background: var(--danger); color: var(--fond); }
+.camera { position: relative; border-radius: 22px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cadre { position: absolute; inset: 28% 8%; border: 3px solid #fff; border-radius: 16px; box-shadow: 0 0 0 100vmax #0006; }
+.invisible { position: absolute; opacity: 0; width: 1px; height: 1px; }
+summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

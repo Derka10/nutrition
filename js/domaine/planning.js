@@ -145,17 +145,17 @@ function tirer(liste, alea) {
 
 let compteur = 0;
 export const nouvelId = () => `${Date.now().toString(36)}-${(compteur++).toString(36)}`;
-export const repasDepuis = (creneau, c) => ({ id: nouvelId(), creneau, recette: c.recette.id, nom: c.recette.nom, items: c.items.map((i) => ({ ...i })), garde: false });
+export const repasDepuis = (creneau, c) => ({ id: nouvelId(), creneau, recette: c.recette.id, nom: c.recette.nom, items: c.items.map((i) => ({ ...i })), garde: false, mange: false });
 
 /**
  * Compose les repas de plusieurs jours en une fois, pour partager les ingrédients
- * et éviter les répétitions. Garde les repas libres et ceux marqués « garde ».
+ * et éviter les répétitions. Garde les repas libres et ceux gardés ou déjà mangés.
  * Renvoie { repas: [[...], ...], manques: [{ jour, creneau }] }.
  */
 export function composer(profil, jours, options = {}, alea = Math.random) {
   const recents = options.recents || new Map();
   const plans = jours.map((jour) => {
-    const fixes = jour.repas.filter((r) => r.garde || !r.recette);
+    const fixes = jour.repas.filter((r) => r.garde || r.mange || !r.recette);
     const cible = cibles(profil, jour, fixes);
     const listes = Object.entries(cible).map(([c, ci]) => ({
       creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris }),
