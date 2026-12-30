@@ -19,6 +19,13 @@ export const RECETTE = Object.fromEntries(RECETTES.map((r) => {
 }));
 export const CATALOGUE = Object.values(RECETTE);
 
+const ESTIMES = Object.fromEntries(Object.values(ALIMENTS).map((a) => [a.id, a.prix]));
+/** Applique les prix notés en magasin ({ aliment: { g, prix } }) ; les autres restent estimés. */
+export function brancherPrix(prix = {}) {
+  for (const a of Object.values(ALIMENTS)) a.prix = prix[a.id] ? prix[a.id].prix / prix[a.id].g * 1000 : ESTIMES[a.id] ?? null;
+  for (const r of CATALOGUE) { r.prix = cout(r.items); r.budget = niveauBudget(r.prix); }
+}
+
 /** Objectifs auxquels la recette convient, déduits de sa composition. */
 function objectifsDe(r, n) {
   const o = [], partProt = n.prot * 4 / n.kcal, partGluc = n.gluc * 4 / n.kcal;
@@ -114,10 +121,11 @@ function besoinApres(jour, creneau) {
 
 /**
  * Candidats classés pour un créneau.
- * ctx : { cible, jour, recents: Map id -> jours écoulés, favoris: [], filtre: fn, evites: Set }
+ * ctx : { cible, jour, recents: Map id -> jours écoulés, favoris: [], filtre: fn, evites: Set,
+ *         stock: { dispo: Map aliment -> grammes, urgents: Set } ou null }
  */
 export function candidats(profil, creneau, ctx) {
-  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set() } = ctx;
+  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set(), stock = null } = ctx;
   const sport = contexteSport(jour, creneau);
   const apres = sport === 'apres' ? besoinApres(jour, creneau) : null;
   const res = [];
@@ -139,7 +147,15 @@ export function candidats(profil, creneau, ctx) {
     if (favoris.includes(r.id)) note += 8;
     if (profil.budget === 'eco') note -= r.prix * 5;
     else if (profil.budget === 'moyen') note -= Math.max(0, r.prix - 3) * 5;
-    res.push({ recette: r, items: aj.items, n, note, sport });
+    else if (profil.budget === 'proteine') note += Math.min(r.n.prot / Math.max(r.prix, 0.5), 25) * 0.8;
+    let urgents = [];
+    if (stock) {
+      const frais = r.items.filter((i) => !ALIMENTS[i.a].fixe);
+      note += frais.filter((i) => stock.dispo.has(i.a)).length / frais.length * 10;
+      urgents = frais.map((i) => i.a).filter((a) => stock.urgents.has(a));
+      note += Math.min(urgents.length, 2) * 14;
+    }
+    res.push({ recette: r, items: aj.items, n, note, sport, urgents });
   }
   return res.sort((a, b) => b.note - a.note);
 }
@@ -168,7 +184,7 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
     const fixes = jour.repas.filter((r) => r.garde || r.mange || !r.recette);
     const cible = cibles(profil, jour, fixes);
     const listes = Object.entries(cible).map(([c, ci]) => ({
-      creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris }),
+      creneau: c, cible: ci, choix: candidats(profil, c, { cible: ci, jour, recents, favoris: options.favoris, stock: options.stock }),
     }));
     return { fixes, besoin: besoins(profil, jour.sport), listes };
   });
@@ -206,6 +222,7 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
       note -= Math.max(0, t.prot / p.besoin.prot - 1.3) * 120;
       note -= Math.max(0, 0.9 - t.gluc / p.besoin.gluc) * 120;
       note -= Math.max(0, t.lip / p.besoin.lip - 1.2) * 60;
+      if (options.budgetJour) note -= Math.max(0, cout([...p.fixes, ...jour.map((x) => x.c)].flatMap((r) => r.items)) - options.budgetJour) * 25;
       return jour;
     });
     if (!mieux || note > mieux.note) mieux = { note, essaiJours };
@@ -222,6 +239,7 @@ export function raisons(c, cible, autres = []) {
   if (c.sport === 'avant') r.push('Énergie avant la séance');
   if (c.sport === 'apres') r.push('Récupération après la séance');
   if (cible && Math.abs(c.n.kcal - cible.kcal) / cible.kcal <= 0.08) r.push('Calories au plus juste');
+  if (c.urgents?.length) r.push(`À finir vite : ${c.urgents.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
   const communs = [...new Set(autres.flatMap((x) => ingredientsCommuns(c.items, x.items)))];
   if (communs.length) r.push(`Réutilise : ${communs.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
   return r;

@@ -16,6 +16,9 @@ export function apports(items) {
   }));
 }
 
+/** Aliment générique d'un produit scanné (« compte comme »), sinon l'aliment lui-même. */
+export const famille = (a) => ALIMENTS[a]?.produit?.comme || a;
+
 /** Coût des quantités utilisées, à partir de prix estimés. */
 export const cout = (items) => items.reduce((t, { a, g }) => t + (ALIMENTS[a].prix ?? 0) * g / 1000, 0);
 /** Faux si un produit scanné, dont le prix est inconnu, fait partie du repas. */

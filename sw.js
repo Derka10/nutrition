@@ -1,11 +1,11 @@
 // Hors ligne : chaque version est gardée en bloc, pour ne jamais mélanger deux versions.
 // À CHAQUE mise en ligne, changer VERSION : c'est ce qui déclenche la mise à jour.
-const VERSION = 'nutrition-lot3-1';
+const VERSION = 'nutrition-lot4-1';
 const FICHIERS = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/stockage.js', 'js/scanner.js', 'js/sport.js', 'js/graphiques.js',
-  'js/data/ciqual.js', 'js/data/aliments.js', 'js/data/recettes.js', 'js/data/exercices.js',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/stockage.js', 'js/scanner.js', 'js/sport.js', 'js/courses.js', 'js/graphiques.js',
+  'js/data/ciqual.js', 'js/data/aliments.js', 'js/data/recettes.js', 'js/data/exercices.js', 'js/data/formats.js',
   'js/domaine/besoins.js', 'js/domaine/codebarres.js', 'js/domaine/cuisine.js', 'js/domaine/planning.js', 'js/domaine/produits.js',
-  'js/domaine/dates.js', 'js/domaine/sport.js', 'js/domaine/progression.js',
+  'js/domaine/dates.js', 'js/domaine/courses.js', 'js/domaine/sport.js', 'js/domaine/progression.js',
   'icones/icone-180.png', 'icones/icone-512.png',
 ];
 

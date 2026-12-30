@@ -25,6 +25,13 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 - Progression : semaines, sports, muscles, records et courbes par exercice.
 - Les séances règlent les calories, les macros, l'eau, les plats et des conseils selon le sport.
 
+## Lot 4
+
+- Liste de courses tirée des repas prévus : quantités additionnées, stock déduit, paquets entiers, classée par rayon.
+- Stock avec dates limites, alertes et plats pour finir les produits. Un repas mangé sort du stock après confirmation.
+- Budget, dépenses, prix notés par magasin. Sans prix noté, tout est marqué « ≈ » : estimé.
+- `js/data/formats.js` : formats de vente estimés et synonymes français et espagnols.
+
 ## Lancer
 
 Aucune installation ni compilation, un serveur de fichiers suffit :
@@ -41,7 +48,7 @@ python -m http.server 8123
 - `js/domaine/` : calculs (besoins, quantités, planning), sans affichage.
 - `js/data/` : aliments et recettes. `ciqual.js` est généré par `python tools/ciqual.py`.
 - `js/stockage.js` : enregistrement et contrôle des données.
-- `js/app.js` : interface. `js/sport.js` : onglet Sport. `js/graphiques.js` : graphiques. `js/scanner.js` : caméra et photo.
+- `js/app.js` : interface. `js/sport.js` : onglet Sport. `js/courses.js` : onglet Courses. `js/graphiques.js` : graphiques. `js/scanner.js` : caméra et photo.
 - `sw.js` : fonctionnement hors ligne. **Changer `VERSION` à chaque mise en ligne**, sinon les téléphones gardent l'ancienne version. Ajouter à sa liste tout nouveau fichier.
 - En local, le mode hors ligne s'active seulement avec `?sw` dans l'adresse.
 

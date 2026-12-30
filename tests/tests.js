@@ -9,6 +9,10 @@ import { jourSemaine, lundi } from '../js/domaine/dates.js';
 import { aConfirmer, comptees, conseils, depuisModele, ecrireSeance, retirerSeance, seancesDuJour } from '../js/domaine/sport.js';
 import { historique, piste, records, recordsBattus, repartition, semaines, unRM } from '../js/domaine/progression.js';
 import { plafond } from '../js/graphiques.js';
+import { FORMATS, SYNONYMES } from '../js/data/formats.js';
+import { aFinir, ajouterStock, auPlacard, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, deviner, disponible, formatDe, lireQuantite, listeCourses, manquants, ranger, restituer, retirerLigne, suiviBudget } from '../js/domaine/courses.js';
+import { brancherPrix } from '../js/domaine/planning.js';
+import { brancher } from '../js/stockage.js';
 
 const lignes = [];
 let rates = 0;
@@ -411,6 +415,134 @@ test('Sauvegarde : séances, modèles, exercices créés et brouillon', () => {
   const sale = relire({ ...e, seances: [modele({ jours: [2, 9, 'x'], fin: '2020-01-01', exos: [{ ex: 'inconnu', series: [] }] }), { nom: 'x' }] });
   egal([sale.seances.length, sale.seances[0].jours, sale.seances[0].fin, sale.seances[0].exos], [1, [2], null, []]);
   egal([valeurSerie('reps', 9.6), valeurSerie('kg', -1), valeurSerie('kg', 22.5), valeurSerie('kg', NaN)], [10, null, 22.5, null]);
+});
+// ---------- Courses ----------
+const AUJ = '2026-12-30', DEMAIN = '2026-12-31';
+const repas = (items, o = {}) => ({ id: `r${Math.random().toString(36).slice(2)}`, creneau: 'dej', recette: null, nom: 'Plat', garde: true, mange: false, items: Object.entries(items).map(([a, g]) => ({ a, g })), ...o });
+const maison = (auj, demain = [], stock = []) => { const e = avec({ jours: { [AUJ]: jour({ repas: auj }), [DEMAIN]: jour({ repas: demain }) } }); for (const [a, g, peremption = null] of stock) ajouterStock(e, { a, g, peremption, entree: AUJ }); return e; };
+const lig = (e, a) => listeCourses(e, AUJ).lignes.find((l) => l.a === a);
+
+test('Courses : formats et synonymes portent sur de vrais aliments', () => {
+  for (const a of [...Object.keys(FORMATS), ...Object.keys(SYNONYMES)]) vrai(ALIMENTS[a], a);
+  for (const a of Object.values(ALIMENTS)) vrai(FORMATS[a.id] || a.u.unite, `${a.id} sans format ni pièce`);
+});
+test('Courses : quantités additionnées, stock déduit, paquets entiers', () => {
+  const e = maison([repas({ riz: 80, poulet: 150 }), repas({ poulet: 150 }, { mange: true })], [repas({ riz: 90, poulet: 400 })], [['riz', 100]]);
+  egal([lig(e, 'riz').besoin, lig(e, 'riz').manque, lig(e, 'riz').n, lig(e, 'riz').achat], [170, 70, 1, 1000]);
+  egal([lig(e, 'poulet').besoin, lig(e, 'poulet').n], [550, 2]);
+  e.courses.periode = 1;
+  egal([lig(e, 'riz'), lig(e, 'poulet').n], [undefined, 1]);
+  egal(maison([repas({ poulet: 520 })]).stock.length + lig(maison([repas({ poulet: 520 })]), 'poulet').n, 1);
+});
+test('Courses : changer un plat met la liste à jour', () => {
+  const e = maison([repas({ saumon: 125 })]);
+  vrai(lig(e, 'saumon'));
+  e.jours[AUJ].repas = [repas({ tofu: 150 })];
+  egal([lig(e, 'saumon'), lig(e, 'tofu').n], [undefined, 1]);
+});
+test('Courses : un produit périmé ne couvre pas un besoin', () => {
+  egal(lig(maison([repas({ poulet: 150 })], [], [['poulet', 500, '2026-12-29']]), 'poulet').manque, 150);
+  egal(lig(maison([repas({ poulet: 150 })], [], [['poulet', 500, AUJ]]), 'poulet'), undefined);
+});
+test('Courses : placard à part, hors total', () => {
+  const l = listeCourses(maison([repas({ riz: 80, curry: 2, huileOlive: 10 })]), AUJ);
+  egal(l.lignes.filter((x) => x.placard).map((x) => x.a).sort(), ['curry', 'huileOlive']);
+  proche(l.total, 1.5, 0.001);
+  vrai(!auPlacard('ail'));
+});
+test('Courses : ajouts, retraits et coches', () => {
+  const e = maison([repas({ riz: 80, tomate: 240 })]);
+  e.courses.manuels.push({ id: 'a', a: 'riz', g: 1000 }, { id: 'b', a: null, nom: 'Papier', coche: true });
+  egal([lig(e, 'riz').n, lig(e, 'tomate').n, listeCourses(e, AUJ).libres.length], [2, 2, 1]);
+  retirerLigne(e, 'riz', AUJ);
+  egal(lig(e, 'riz'), undefined);
+  e.jours['2027-01-01'] = jour({ repas: [repas({ riz: 80 })] });
+  vrai(listeCourses(e, '2027-01-01').lignes.some((l) => l.a === 'riz'), 'un nouveau repas doit revenir');
+  // Coché puis repas supprimé : l'article acheté reste visible jusqu'au rangement.
+  e.courses.choix.tomate = { n: 3, coche: true };
+  e.jours[AUJ].repas = [];
+  egal([lig(e, 'tomate').n, lig(e, 'tomate').achat], [3, 360]);
+  ranger(e, AUJ, { tomate: '2027-01-04' });
+  egal([e.stock.map(({ a, g, peremption }) => [a, g, peremption]), e.courses.choix, e.courses.manuels], [[['tomate', 360, '2027-01-04']], {}, []]);
+});
+test('Stock : planifier ne retire rien, manger retire, annuler rend', () => {
+  const e = maison([repas({ poulet: 150, riz: 80 })], [], [['poulet', 200, '2027-01-05'], ['poulet', 100, '2026-12-31'], ['poulet', 50, '2026-12-01']]);
+  const avant = JSON.stringify([...disponible(e, AUJ)]);
+  listeCourses(e, AUJ);
+  egal(JSON.stringify([...disponible(e, AUJ)]), avant);
+  const pris = deduire(e, e.jours[AUJ].repas[0].items, AUJ);
+  egal(pris.map((p) => [p.g, p.peremption]), [[100, '2026-12-31'], [50, '2027-01-05']]);
+  egal(disponible(e, AUJ).get('poulet'), 150);
+  restituer(e, pris);
+  egal([JSON.stringify([...disponible(e, AUJ)]), e.stock.length], [avant, 3]);
+  egal([deduire(e, [{ a: 'riz', g: 50 }], AUJ), deduire(e, [{ a: 'poulet', g: 9999 }], AUJ).reduce((t, p) => t + p.g, 0), e.stock], [[], 350, []]);
+});
+test('Péremption : alertes dans l’ordre', () => {
+  const e = maison([], [], [['tomate', 100, '2027-01-02'], ['poulet', 100, '2026-12-29'], ['riz', 100, '2027-06-01'], ['pates', 100]]);
+  egal(aFinir(e, AUJ).map((l) => [l.a, l.reste]), [['poulet', -1], ['tomate', 3]]);
+  egal([...contexteStock(e, AUJ).urgents], ['tomate']);
+});
+test('Péremption : les produits à finir font monter leurs plats', () => {
+  const p = profil(), j = jour(), cible = cibles(p, j).diner, stock = { dispo: new Map([['courgette', 600]]), urgents: new Set(['courgette']) };
+  const part = (l) => l.slice(0, 8).filter((c) => c.items.some((i) => i.a === 'courgette')).length;
+  const sans = part(candidats(p, 'diner', { cible, jour: j })), avecS = part(candidats(p, 'diner', { cible, jour: j, stock }));
+  vrai(avecS > sans, `${avecS} contre ${sans}`);
+  egal(manquants([{ a: 'courgette', g: 200 }, { a: 'riz', g: 80 }, { a: 'curry', g: 2 }], stock.dispo).map((i) => i.a), ['riz']);
+  return `${sans} puis ${avecS} plats sur 8`;
+});
+test('Produit scanné : « compte comme » couvre le besoin', () => {
+  const lait = lireProduit({ code: '3017620422003', nom: 'Leche semidesnatada', kcal: 46, prot: 3, gluc: 5, lip: 1.6, ml: true, quantite: '1 L', comme: 'lait' }), id = idProduit(lait.code);
+  const e = maison([repas({ lait: 300 })]);
+  e.produits[lait.code] = lait; brancher(e);
+  egal([ALIMENTS[id].rayon, formatDe(e, id).g], ['Produits laitiers', 1000]);
+  ajouterStock(e, { a: id, g: 1000, entree: AUJ });
+  egal(lig(e, 'lait'), undefined);
+  egal([deduire(e, [{ a: 'lait', g: 300 }], AUJ)[0].a, disponible(e, AUJ).get('lait')], [id, 700]);
+  egal(lireProduit({ ...lait, comme: 'inconnu', rayon: 'x' }).comme, null);
+  brancherProduits({});
+});
+test('Recherche : français, espagnol et pluriel', () => {
+  for (const [q, a] of [['huevos', 'oeuf'], ['Œufs', 'oeuf'], ['arroz', 'riz'], ['tomates', 'tomate'], ['pollo', 'poulet'], ['creme fraiche', 'creme'], ['courgettes', 'courgette']]) vrai(chercherAliments(q).some((x) => x.id === a), q);
+  egal([deviner('Arroz redondo Hacendado'), deviner('Pechuga de pollo'), deviner('Beurre de cacahuète'), deviner('Lessive liquide')], ['riz', 'poulet', 'cacahuete', null]);
+  egal(['400 g', '1,5 L', '6 x 125 g', '33 cl', 'x'].map(lireQuantite), [400, 1500, 750, 330, null]);
+});
+test('Prix : celui noté remplace l’estimation, par magasin', () => {
+  const e = maison([repas({ riz: 80 })]), prixRecette = CATALOGUE.map((r) => r.prix);
+  egal([lig(e, 'riz').confirme, lig(e, 'riz').prix], [false, 1.5]);
+  e.prix.mercadona = { riz: { g: 500, prix: 1, le: AUJ } }; brancher(e);
+  egal([lig(e, 'riz').confirme, lig(e, 'riz').prix, ALIMENTS.riz.prix], [true, 1, 2]);
+  e.jours[AUJ].repas.push(repas({ banane: 200 })); e.prix.mercadona.banane = { g: 1000, prix: 2, le: AUJ };
+  egal([lig(e, 'banane').n, lig(e, 'banane').achat, lig(e, 'banane').prix], [2, 220, 0.44]);
+  e.magasins.push({ id: 'm-2', nom: 'Lidl' }); e.magasin = 'm-2'; brancher(e);
+  egal([lig(e, 'riz').confirme, ALIMENTS.riz.prix], [false, 1.5]);
+  brancherPrix(); egal(CATALOGUE.map((r) => r.prix), prixRecette);
+});
+test('Budget : périodes et suivi', () => {
+  const b = { montant: 70, periode: 'semaine' };
+  egal([budgetPour(b, 'jour'), budgetPour(b, 'deux'), Math.round(budgetPour(b, 'mois')), budgetPour(null, 'jour')], [10, 20, 304, null]);
+  const e = avec({ depenses: [['2026-12-28', 20], ['2026-12-30', 5.5], ['2026-12-27', 10], ['2026-11-30', 99]].map(([le, montant]) => ({ le, montant })) });
+  egal(suiviBudget(e, AUJ), { semaine: 25.5, mois: 35.5 });
+  egal(depensesParSemaine(e, AUJ).slice(-2).map((x) => x.v), [10, 25.5]);
+});
+test('Budget : un petit budget donne des journées moins chères', () => {
+  const p = profil(), moy = (o) => { const h = hasard(7); let t = 0; for (let i = 0; i < 12; i++) t += cout(composer(p, [jour()], o, h).repas[0].flatMap((r) => r.items)); return t / 12; };
+  const libre = moy({}), serre = moy({ budgetJour: 4 });
+  vrai(serre < libre, `${serre} contre ${libre}`);
+  const top = (budget) => candidats(profil({ budget }), 'dej', { cible: cibles(p, jour()).dej, jour: jour() }).slice(0, 8).reduce((t, c) => t + c.recette.n.prot / c.recette.prix, 0);
+  vrai(top('proteine') > top('libre'), 'protéines par euro');
+  return `${serre.toFixed(2)} € contre ${libre.toFixed(2)} €`;
+});
+test('Sauvegarde : stock, courses, prix et budget', () => {
+  const e = maison([repas({ riz: 80 }, { mange: true, pris: [{ a: 'riz', g: 80, peremption: null, entree: AUJ }] })], [], [['poulet', 200, '2027-01-05']]);
+  Object.assign(e, { budget: { montant: 60, periode: 'semaine' }, depenses: [{ id: 'd1', le: AUJ, montant: 12.34, magasin: 'Mercadona', estime: true }], magasins: [...e.magasins, { id: 'm-2', nom: 'Lidl' }], magasin: 'm-2', prix: { 'm-2': { riz: { g: 1000, prix: 1.3, le: AUJ } } } });
+  e.courses = { periode: 1, choix: { riz: { n: 2, coche: true } }, manuels: [{ id: 'x', a: null, nom: 'Papier', coche: false }], retires: { lait: DEMAIN } };
+  const l = relire(e);
+  for (const k of ['stock', 'courses', 'budget', 'depenses', 'magasins', 'magasin', 'prix']) egal(l[k], e[k]);
+  egal(l.jours[AUJ].repas[0].pris, e.jours[AUJ].repas[0].pris);
+  const sale = relire({ ...e, stock: [{ a: 'inconnu', g: 5 }, { a: 'riz', g: -1 }], depenses: [{ le: 'x', montant: 1 }], budget: { montant: 'a' }, magasin: 'zz', courses: { manuels: [{ a: 'inconnu', g: 1 }], choix: { inconnu: {} } } });
+  egal([sale.stock, sale.depenses, sale.budget, sale.magasin, sale.courses], [[], [], null, 'mercadona', etatVide().courses]);
+  const ancien = lireEtat({ version: 1, profil: profil(), jours: {} });
+  egal([ancien.stock, ancien.magasin, ancien.budget], [[], 'mercadona', null]);
 });
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
   const sw = await (await fetch('../sw.js')).text(), vus = new Set();

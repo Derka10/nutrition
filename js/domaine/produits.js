@@ -1,5 +1,6 @@
 // Produits emballés : lecture d'Open Food Facts, contrôle et branchement aux calculs.
 import { ALIMENTS, ALLERGENES } from '../data/aliments.js';
+import { RAYONS } from '../data/formats.js';
 import { codeValide } from './codebarres.js';
 
 const ALLERGENES_OFF = {
@@ -57,6 +58,8 @@ export function lireProduit(p) {
     code: String(p.code), nom, marque: texte(p.marque, 60), quantite: texte(p.quantite, 40), ml: !!p.ml, portion: portion >= 1 ? Math.round(portion) : null,
     ...v, fib: valeur(p.fib, 100) ?? 0, ingredients: texte(p.ingredients, 1500), all: liste(p.all), traces: liste(p.traces),
     allConnus: !!p.allConnus, source: p.source === 'off' ? 'off' : 'saisie', favori: !!p.favori,
+    comme: typeof p.comme === 'string' && Object.hasOwn(ALIMENTS, p.comme) && !ALIMENTS[p.comme].produit ? p.comme : null,
+    rayon: typeof p.rayon === 'string' && Object.hasOwn(RAYONS, p.rayon) ? p.rayon : 'Épicerie',
   };
 }
 
@@ -66,7 +69,7 @@ export function brancherProduits(produits) {
   for (const p of Object.values(produits)) {
     ALIMENTS[idProduit(p.code)] = {
       id: idProduit(p.code), produit: p, nom: p.marque ? `${p.nom} (${p.marque.split(',')[0]})` : p.nom,
-      prix: null, rayon: 'Épicerie', pas: 1, all: p.all, type: null, u: p.portion ? { portion: p.portion } : {}, ml: p.ml,
+      prix: null, rayon: p.comme ? ALIMENTS[p.comme].rayon : p.rayon || 'Épicerie', pas: 1, all: p.all, type: p.comme ? ALIMENTS[p.comme].type : null, u: p.portion ? { portion: p.portion } : {}, ml: p.ml,
       kcal: p.kcal, prot: p.prot, gluc: p.gluc, lip: p.lip, fib: p.fib,
     };
   }

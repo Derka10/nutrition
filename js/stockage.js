@@ -3,14 +3,19 @@ import { ALIMENTS, ALLERGENES } from './data/aliments.js';
 import { CHAMPS, EXERCICES, GROUPES, MODES } from './data/exercices.js';
 import { ACTIVITES, OBJECTIFS, SPORTS } from './domaine/besoins.js';
 import { REGIMES } from './domaine/cuisine.js';
+import { PERIODES } from './domaine/courses.js';
 import { ajouterJours, cleDate, dateValide, ecartJours } from './domaine/dates.js';
 import { brancherProduits, idProduit, lireProduit } from './domaine/produits.js';
-import { CRENEAUX, RECETTE, nouvelId } from './domaine/planning.js';
+import { CRENEAUX, RECETTE, brancherPrix, nouvelId } from './domaine/planning.js';
 
 const CLE = 'nutrition.v1';
-// Les lots 2 et 3 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
+// Les lots 2 à 4 ajoutent des champs sans changer les anciens : même version, les données d'avant restent lisibles.
 export const VERSION = 1;
-export const etatVide = () => ({ version: VERSION, profil: null, jours: {}, favoris: [], modeles: [], produits: {}, seances: [], exercices: {}, brouillon: null });
+export const etatVide = () => ({
+  version: VERSION, profil: null, jours: {}, favoris: [], modeles: [], produits: {}, seances: [], exercices: {}, brouillon: null,
+  stock: [], courses: { periode: 2, choix: {}, manuels: [], retires: {} },
+  magasins: [{ id: 'mercadona', nom: 'Mercadona' }], magasin: 'mercadona', prix: {}, budget: null, depenses: [],
+});
 
 export { ajouterJours, cleDate, ecartJours };
 
@@ -38,7 +43,7 @@ function lireProfil(p) {
     objectif: p.objectif, activite: p.activite, regime: p.regime,
     allergies: (p.allergies || []).filter((a) => dans(a, ALLERGENES)),
     refuses: (p.refuses || []).filter((a) => dans(a, ALIMENTS) && !ALIMENTS[a].produit),
-    budget: ['eco', 'moyen', 'libre'].includes(p.budget) ? p.budget : 'moyen',
+    budget: ['eco', 'moyen', 'proteine', 'libre'].includes(p.budget) ? p.budget : 'moyen',
     collation: p.collation !== false, temps,
   };
 }
@@ -93,6 +98,37 @@ function lireBrouillon(b, exo) {
   return { ...s, quoi: 'seance', cle: b.cle, origine: dateValide(b.origine) ? b.origine : b.cle, neuve: !!b.neuve };
 }
 
+// ---------- Courses ----------
+const arrondi = (x) => Math.round(x * 100) / 100;
+function lireLot(l, connu) {
+  if (!l || !connu(l.a) || !entre(l.g, 0.1, 100000)) return null;
+  return { id: lireId(l.id) || nouvelId(), a: l.a, g: arrondi(l.g), peremption: dateValide(l.peremption) ? l.peremption : null, entree: dateValide(l.entree) ? l.entree : cleDate() };
+}
+function lireCourses(c, connu) {
+  const res = etatVide().courses;
+  if (!c || typeof c !== 'object') return res;
+  if ([1, 2].includes(c.periode)) res.periode = c.periode;
+  for (const [a, x] of Object.entries(c.choix || {})) if (connu(a) && x) res.choix[a] = { ...(entre(x.n, 1, 99) && { n: Math.round(x.n) }), coche: !!x.coche };
+  for (const [a, d] of Object.entries(c.retires || {})) if (connu(a) && dateValide(d)) res.retires[a] = d;
+  res.manuels = (Array.isArray(c.manuels) ? c.manuels : []).filter((m) => m && (m.a ? connu(m.a) && entre(m.g, 1, 100000) : texte(m.nom, 60).trim()))
+    .map((m) => (m.a ? { id: lireId(m.id) || nouvelId(), a: m.a, g: m.g } : { id: lireId(m.id) || nouvelId(), a: null, nom: texte(m.nom, 60).trim(), coche: !!m.coche }));
+  return res;
+}
+function lireArgent(brut, etat, connu) {
+  for (const m of Array.isArray(brut.magasins) ? brut.magasins : []) {
+    if (m && lireId(m.id) && texte(m.nom, 40).trim() && !etat.magasins.some((x) => x.id === m.id)) etat.magasins.push({ id: m.id, nom: texte(m.nom, 40).trim() });
+  }
+  if (etat.magasins.some((m) => m.id === brut.magasin)) etat.magasin = brut.magasin;
+  for (const { id } of etat.magasins) {
+    if (!brut.prix || !Object.hasOwn(brut.prix, id)) continue;
+    etat.prix[id] = {};
+    for (const [a, p] of Object.entries(brut.prix[id] || {})) if (connu(a) && p && entre(p.g, 1, 100000) && entre(p.prix, 0.01, 10000)) etat.prix[id][a] = { g: p.g, prix: arrondi(p.prix), le: dateValide(p.le) ? p.le : cleDate() };
+  }
+  if (brut.budget && entre(brut.budget.montant, 1, 100000) && dans(brut.budget.periode, PERIODES)) etat.budget = { montant: arrondi(brut.budget.montant), periode: brut.budget.periode };
+  etat.depenses = (Array.isArray(brut.depenses) ? brut.depenses : []).filter((d) => d && dateValide(d.le) && entre(d.montant, 0.01, 100000))
+    .map((d) => ({ id: lireId(d.id) || nouvelId(), le: d.le, montant: arrondi(d.montant), magasin: texte(d.magasin, 40), estime: !!d.estime }));
+}
+
 function lireJour(j, connu, exo) {
   const temps = {};
   for (const c in CRENEAUX) if (entre(j.temps?.[c], 1, 240)) temps[c] = j.temps[c];
@@ -106,6 +142,7 @@ function lireJour(j, connu, exo) {
       recette: dans(r.recette, RECETTE) ? r.recette : null,
       nom: String(r.nom || 'Repas').slice(0, 80), garde: !!r.garde, mange: !!r.mange,
       items: lireItems(r.items, connu),
+      ...(r.mange && Array.isArray(r.pris) && { pris: r.pris.map((l) => lireLot(l, connu)).filter(Boolean).map(({ id, ...l }) => l) }),
     })),
   };
 }
@@ -128,6 +165,9 @@ export function lireEtat(brut) {
   for (const [cle, j] of Object.entries(brut.jours || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(cle) && j) etat.jours[cle] = lireJour(j, connu, exo);
   etat.seances = (Array.isArray(brut.seances) ? brut.seances : []).map((m) => lireModeleSeance(m, exo)).filter(Boolean);
   etat.brouillon = lireBrouillon(brut.brouillon, exo);
+  etat.stock = (Array.isArray(brut.stock) ? brut.stock : []).map((l) => lireLot(l, connu)).filter(Boolean);
+  etat.courses = lireCourses(brut.courses, connu);
+  lireArgent(brut, etat, connu);
   etat.modeles = (Array.isArray(brut.modeles) ? brut.modeles : []).filter((m) => m && typeof m === 'object')
     .map((m) => ({ id: nouvelId(), nom: String(m.nom || 'Mon repas').slice(0, 80), favori: !!m.favori, items: lireItems(m.items, connu) }))
     .filter((m) => m.items.length);
@@ -135,12 +175,18 @@ export function lireEtat(brut) {
   return etat;
 }
 
+/** Rend les produits scannés et les prix notés visibles de tous les calculs. */
+export function brancher(etat) {
+  brancherProduits(etat.produits);
+  brancherPrix(etat.prix[etat.magasin]);
+}
+
 export function charger() {
   const texte = localStorage.getItem(CLE);
   if (!texte) return etatVide();
   try {
     const etat = lireEtat(JSON.parse(texte));
-    brancherProduits(etat.produits);
+    brancher(etat);
     return etat;
   } catch (e) {
     // On garde une copie des données illisibles au lieu de les écraser.

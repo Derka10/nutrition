@@ -3,11 +3,14 @@ import { ACTIVITES, OBJECTIFS, besoins } from './domaine/besoins.js';
 import { REGIMES, additionner, allergenes, apports, arrondir, compatible, cout, coutComplet, mesurePratique, mesurePrecise } from './domaine/cuisine.js';
 import { CATALOGUE, CRENEAUX, ORDRE, RECETTE, candidats, cibles, composer, creneauxDuJour, nouvelId, raisons, repasDepuis, tempsPour, trier } from './domaine/planning.js';
 import { codeValide, normaliser } from './domaine/codebarres.js';
-import { brancherProduits, chercherProduit, idProduit, incoherent, lireProduit, produitVide, valeursManquantes } from './domaine/produits.js';
+import { chercherProduit, idProduit, incoherent, lireProduit, produitVide, valeursManquantes } from './domaine/produits.js';
+import { budgetPour, chercherAliments, deviner, manquants, sansAccent } from './domaine/courses.js';
+import { RAYONS } from './data/formats.js';
 import { comptees, conseils, seancesDuJour } from './domaine/sport.js';
 import { demarrerScan, scannerPhoto } from './scanner.js';
+import { creerCourses } from './courses.js';
 import { creerSport } from './sport.js';
-import { ajouterJours, charger, cleDate, ecartJours, effacer, enregistrer, erreursProfil, etatVide, lireEtat } from './stockage.js';
+import { ajouterJours, charger, cleDate, ecartJours, effacer, enregistrer, erreursProfil, brancher, etatVide, lireEtat } from './stockage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,7 +20,7 @@ const nombre = (x) => { const v = String(x).trim().replace(',', '.'); return v =
 
 let etat = charger();
 const ui = {
-  onglet: 'accueil', decalage: 0, jourJournal: 0, biblio: 'recettes', edition: !etat.profil, refuses: [],
+  onglet: 'accueil', plats: 'idees', decalage: 0, jourJournal: 0, biblio: 'recettes', edition: !etat.profil, refuses: [],
   idee: { creneau: null, cat: '', page: 0 },
   filtres: { q: '', temps: '', type: '', cat: '', cuisine: '', objectif: '', budget: '', diff: '', favoris: false },
 };
@@ -31,7 +34,7 @@ const TEMPS = [5, 10, 15, 30, 45, 60];
 
 // ---------- Données du jour ----------
 // Le journal remonte dans le passé ; les autres onglets vont d'aujourd'hui à demain.
-const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ui.onglet === 'sport' ? 0 : ui.decalage);
+const cleActive = () => ajouterJours(cleDate(), ui.onglet === 'journal' ? ui.jourJournal : ['sport', 'courses'].includes(ui.onglet) ? 0 : ui.decalage);
 const jourVide = () => ({ sport: [], temps: {}, repas: [] });
 /** Jour à lire : `sport` contient les séances qui comptent, récurrentes comprises. Pour écrire, passer par jourEcrit. */
 const jour = (cle = cleActive()) => ({ ...(etat.jours[cle] || jourVide()), sport: comptees(etat, cle, cleDate()) });
@@ -81,23 +84,25 @@ const pression = (x) => `aria-pressed="${!!x}"`;
 
 const ICONES = {
   accueil: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
-  idees: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
   journal: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6"/>',
   sport: '<path d="M3 9v6M6 6.5v11M18 6.5v11M21 9v6M6 12h12"/>',
+  courses: '<path d="M3 4h2.5l2.2 11h9.8l2-8H6.5"/><circle cx="9" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',
   recettes: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
   profil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
 };
 
 function rendre() {
-  const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, sport: sport.vue, recettes: vueRecettes, profil: vueProfil };
+  const vues = { accueil: vueAccueil, idees: vueIdees, journal: vueJournal, sport: sport.vue, courses: courses.vue, recettes: vueRecettes, profil: vueProfil };
   $('#vue').innerHTML = ui.edition ? vueFormulaire() : vues[ui.onglet]();
-  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['idees', 'Idées'], ['journal', 'Journal'], ['sport', 'Sport'], ['recettes', 'Recettes'], ['profil', 'Profil']]
-    .map(([k, nom]) => `<button data-act="onglet" data-v="${k}" ${ui.onglet === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
+  $('#onglets').innerHTML = ui.edition ? '' : [['accueil', 'Accueil'], ['recettes', 'Plats'], ['journal', 'Journal'], ['sport', 'Sport'], ['courses', 'Courses'], ['profil', 'Profil']]
+    .map(([k, nom]) => `<button data-act="${k === 'recettes' ? 'plats' : 'onglet'}" data-v="${k === 'recettes' ? '' : k}" ${ui.onglet === k || (k === 'recettes' && ui.onglet === 'idees') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nom}</button>`).join('');
   if (feuille) rendreFeuille();
 }
 function rendreFeuille() {
   const d = $('#feuille'), haut = d.scrollTop;
   $('#contenu').innerHTML = `<div class="feuille">${feuille()}</div>`;
+  const comme = $('[data-chg=produit-comme]');
+  if (comme) comme.value = feuille.comme();
   if (!d.open) d.showModal();
   d.scrollTop = haut;
 }
@@ -165,6 +170,7 @@ function vueAccueil() {
     ${ui.decalage === 0 && sport.prochaine() ? `<p class="petit">${sport.prochaine()}</p>` : ''}
     ${ui.decalage === 0 && sport.aConfirmer() ? `<button class="lien" style="text-align:left" data-act="onglet" data-v="sport">${sport.aConfirmer()} séance${sport.aConfirmer() > 1 ? 's' : ''} à confirmer</button>` : ''}
   </section>
+  ${ui.decalage === 0 ? courses.note() : ''}
   ${note ? `<div class="note" role="status">${note}<button class="lien" data-act="composer" data-v="1">Réadapter les plats</button></div>` : ''}
   <section class="carte">
     <h2>Repas</h2>
@@ -175,6 +181,7 @@ function vueAccueil() {
     <button class="btn" data-act="composer" data-v="1">${j.repas.length ? 'Proposer d’autres plats' : 'Composer cette journée'}</button>
     ${ui.decalage === 0 ? '<button class="btn second" data-act="composer" data-v="2">Composer aujourd’hui et demain</button>' : ''}
     <button class="lien" data-act="ajout">Ajouter un autre repas</button>
+    ${j.repas.some((r) => !r.mange) ? '<button class="lien" data-act="courses-voir" data-v="liste">Voir la liste de courses</button>' : ''}
   </section>`;
 }
 
@@ -185,7 +192,7 @@ function composerJours(nb) {
   const r = recents(cles[0]);
   for (const c of cles) r.delete(c);
   for (const j of jours) for (const x of j.repas) if (x.recette && !x.garde && !x.mange) r.set(x.recette, 1);
-  const { repas, manques } = composer(etat.profil, jours, { recents: r, favoris: etat.favoris });
+  const { repas, manques } = composer(etat.profil, jours, { recents: r, favoris: etat.favoris, stock: courses.stock(), budgetJour: budgetPour(etat.budget, 'jour') });
   cles.forEach((c, i) => { jourEcrit(c).repas = repas[i]; });
   sauver();
   rendre();
@@ -216,7 +223,13 @@ function listeIdees() {
   const actuels = new Set(j.repas.map((r) => r.recette));
   const cat = ui.idee.cat;
   // Une catégorie choisie exprès passe avant le temps habituel.
-  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, evites: actuels, filtre: cat ? (r) => r.cats.includes(cat) : null });
+  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), evites: actuels, filtre: cat && cat !== 'stock' ? (r) => r.cats.includes(cat) : null });
+  if (cat === 'stock') {
+    const dispo = courses.stock()?.dispo || new Map();
+    // Les plats qui finissent un produit urgent d'abord, puis ceux où il manque le moins de choses.
+    const l = liste.map((c) => ({ ...c, manque: manquants(c.items, dispo) })).filter((c) => c.items.some((i) => dispo.has(i.a)) && (c.manque.length <= 2 || c.urgents.length));
+    return { liste: l.sort((a, b) => b.urgents.length - a.urgents.length || a.manque.length - b.manque.length || b.note - a.note), cible, fixes };
+  }
   return { liste, cible, fixes };
 }
 function vueIdees() {
@@ -231,12 +244,13 @@ function vueIdees() {
   const page = liste.slice(p * 4, p * 4 + 4);
   return `
   <header class="entete"><p class="petit">Selon ton objectif, ton temps et ton sport</p><h1>Des idées de plats</h1></header>
+  ${choixBiblio()}
   ${choixJour()}
   <div class="puces defile" role="group" aria-label="Repas">${dispo.map((c) => `<button class="puce" data-act="idee-creneau" data-v="${c}" ${pression(ui.idee.creneau === c)}>${CRENEAUX[c].nom}</button>`).join('')}</div>
-  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
+  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
   <section class="carte">
     ${cible ? `<p class="petit nb">Environ ${n0(cible.kcal)} kcal, en ${cible.temps >= 240 ? '60 min et plus' : `${cible.temps} min maximum`}</p>` : ''}
-    <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}` })).join('') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
+    <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}${c.manque ? `<br>${c.manque.length ? `Il manque : ${c.manque.map((i) => ALIMENTS[i.a].nom.toLowerCase()).join(', ')}` : 'Tu as tout'}` : ''}` })).join('') || (ui.idee.cat === 'stock' && '<p>Rien à faire avec ton stock seul pour ce repas. Essaie un autre moment de la journée, ou complète avec quelques courses.</p>') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
     ${liste.length > 4 ? '<button class="btn second" data-act="idee-suite">Voir d’autres idées</button>' : ''}
     ${liste.length ? '<button class="btn" data-act="surprise">Surprends-moi</button>' : ''}
   </section>`;
@@ -288,7 +302,7 @@ function ficheRepas(id) {
     if (remplacer && !r.mange) {
       const j = jour(), fixes = j.repas.filter((x) => x.id !== id);
       const cible = cibles(etat.profil, { ...j }, fixes.filter((x) => x.creneau !== r.creneau))[r.creneau];
-      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
+      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
       f.choix = liste;
       autres = `<section class="carte"><h3>Remplacer par</h3><div class="liste">${liste.map((c) => lignePlat({ act: 'remplacer-par', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}` })).join('') || '<p>Aucun autre plat ne convient avec ce temps et tes restrictions.</p>'}</div></section>`;
     }
@@ -354,9 +368,8 @@ function editeur(b) {
   ouvrir(f);
 }
 function resultatsAliments(q) {
-  const mots = sansAccent(q.trim()).split(/\s+/).filter(Boolean);
-  const l = Object.values(ALIMENTS).filter((a) => (mots.length ? mots.every((m) => sansAccent(a.nom).includes(m)) : a.produit?.favori))
-    .sort((a, b) => !!b.produit?.favori - !!a.produit?.favori || a.nom.length - b.nom.length).slice(0, 8);
+  const mots = q.trim();
+  const l = mots ? chercherAliments(q) : Object.values(ALIMENTS).filter((a) => a.produit?.favori).slice(0, 8);
   if (!l.length) return mots.length ? '<p class="petit">Aucun aliment trouvé. Essaie un autre mot, ou scanne le produit.</p>' : '';
   return `<div class="puces">${l.map((a) => `<button class="puce longue" data-act="aliment-ajout" data-id="${a.id}">${a.produit?.favori ? '⭐ ' : '+ '}${esc(a.nom)}</button>`).join('')}</div>`;
 }
@@ -402,7 +415,7 @@ function ficheProduit(source, brouillon = null, message = '') {
   const p = { ...source };
   let edition = !p.nom || valeursManquantes(p).length > 0, g = p.portion || 100;
   const f = () => {
-    const u = p.ml ? 'ml' : 'g', profil = etat.profil;
+    const u = p.ml ? 'ml' : 'g', profil = etat.profil, idee = p.nom ? deviner(p.nom) : null;
     const contient = p.all.filter((a) => profil.allergies.includes(a)), traces = p.traces.filter((a) => profil.allergies.includes(a) && !contient.includes(a));
     const noms = (l) => l.map((a) => ALLERGENES[a].toLowerCase()).join(', ');
     const champ = (k, nom, v) => `<label class="champ">${nom}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${v === null ? '' : String(v).replace('.', ',')}"></label>`;
@@ -421,15 +434,22 @@ function ficheProduit(source, brouillon = null, message = '') {
       ${p.portion ? `<p class="petit">Une portion : ${p.portion} ${u}.</p>` : ''}<p class="nb"><b>${resume({ kcal: p.kcal * g / 100, prot: p.prot * g / 100 })}</b></p>
       <button class="btn" data-act="produit-ajouter">${brouillon ? 'Ajouter à ce repas' : 'Ajouter à un repas'}</button>
       <button class="btn second" data-act="produit-favori" ${pression(p.favori)}>${p.favori ? '⭐ Dans tes favoris' : '☆ Ajouter aux favoris'}</button></section>`}
+    ${edition ? '' : `<section class="carte"><h3>Courses et stock</h3>
+      <label class="champ">Compte comme<select data-chg="produit-comme">${optionsAliments(false).replace('Choisir un aliment', 'Produit à part')}</select></label>
+      ${p.comme ? '<p class="petit">Tes recettes et ta liste l’utilisent à la place de cet aliment.</p>' : `${idee ? `<button class="lien" style="text-align:left" data-act="produit-comme" data-id="${idee}">Est-ce : ${esc(ALIMENTS[idee].nom)} ?</button>` : ''}<label class="champ">Rayon<select data-chg="produit-rayon">${options(Object.fromEntries(Object.keys(RAYONS).map((r) => [r, r])), p.rayon || 'Épicerie')}</select></label>`}
+      <div class="deux"><button class="btn second court" data-act="produit-stock">Mettre au stock</button><button class="btn second court" data-act="produit-liste">À racheter</button></div></section>`}
     <section class="carte"><p>Allergènes : ${p.all.length ? noms(p.all) : p.allConnus ? 'aucun signalé dans la fiche' : 'non renseignés'}.${p.traces.length ? `<br>Traces possibles : ${noms(p.traces)}.` : ''}</p>
       ${p.ingredients ? `<details><summary>Ingrédients</summary><p class="petit" style="margin-top:8px">${esc(p.ingredients)}</p></details>` : ''}
       <p class="petit">Code ${p.code}. ${p.source === 'off' ? 'Source : Open Food Facts, base remplie par des bénévoles, licence ODbL. ' : 'Valeurs saisies par toi. '}En cas d’allergie, seule l’étiquette compte.</p></section>`;
   };
-  const retenir = () => { etat.produits[p.code] = { ...p }; brancherProduits(etat.produits); sauver(); };
+  const retenir = () => { etat.produits[p.code] = { ...p }; brancher(etat); sauver(); };
   f.brouillon = brouillon;
   f.corriger = () => { edition = true; };
   f.quantite = (x) => { g = x; };
   f.favori = () => { p.favori = !p.favori; retenir(); };
+  f.comme = () => p.comme || '';
+  f.regler = (o) => { Object.assign(p, o); retenir(); };
+  f.retenir = () => { retenir(); return idProduit(p.code); };
   f.valider = (d) => {
     const v = { ...p, nom: d.get('nom').trim(), ml: d.has('ml'), source: 'saisie' };
     for (const k of ['kcal', 'prot', 'gluc', 'lip']) v[k] = nombre(d.get(k));
@@ -474,7 +494,7 @@ function vueJournal() {
 }
 
 // ---------- Mes repas ----------
-const choixBiblio = () => `<div class="segments">${[['recettes', 'Recettes'], ['miens', 'Mes repas']].map(([k, t]) => `<button data-act="biblio" data-v="${k}" ${pression(ui.biblio === k)}>${t}</button>`).join('')}</div>`;
+const choixBiblio = () => `<div class="segments">${[['idees', 'Idées'], ['recettes', 'Recettes'], ['miens', 'Mes repas']].map(([k, t]) => `<button data-act="plats" data-v="${k}" ${pression((ui.onglet === 'idees' ? 'idees' : ui.biblio) === k)}>${t}</button>`).join('')}</div>`;
 function vueMesRepas() {
   const produits = favorisDabord(Object.values(etat.produits));
   return `
@@ -505,7 +525,6 @@ function vueRecettes() {
     ${sel('budget', 'Budget', BUDGETS)}${sel('diff', 'Difficulté', DIFFICULTES)}</div></details>
   <section class="carte" id="resultats">${resultats()}</section>`;
 }
-const sansAccent = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').toLowerCase();
 function resultats() {
   const F = ui.filtres, q = sansAccent(F.q.trim());
   const l = CATALOGUE.filter((r) => compatible(r.items, etat.profil)
@@ -548,7 +567,7 @@ function vueFormulaire() {
     <section class="carte"><h2>À table</h2><label class="champ">Alimentation<select name="regime">${options(REGIMES, p.regime)}</select></label>
       <fieldset><legend>Allergies et intolérances</legend><div class="puces">${Object.entries(ALLERGENES).map(([k, v]) => `<label class="puce"><input type="checkbox" name="allergies" value="${k}" ${p.allergies.includes(k) ? 'checked' : ''}>${v}</label>`).join('')}</div></fieldset>
       <label class="champ">Aliments que tu n’aimes pas<select data-chg="refuser">${optionsAliments()}</select></label><div class="puces" id="refuses">${pucesRefuses()}</div>
-      <label class="champ">Budget<select name="budget">${options({ eco: 'Économique', moyen: 'Équilibré', libre: 'Sans limite' }, p.budget)}</select></label>
+      <label class="champ">Budget<select name="budget">${options({ eco: 'Économique', moyen: 'Équilibré', proteine: 'Sportif, riche en protéines', libre: 'Sans limite' }, p.budget)}</select></label>
       <label class="puce" style="justify-self:start"><input type="checkbox" name="collation" ${p.collation ? 'checked' : ''}>Une collation chaque jour</label></section>
     <section class="carte"><h2>Temps pour cuisiner</h2><p class="petit">Tes habitudes. Tu peux changer jour par jour.</p>${ORDRE.map((c) => `<label class="ligne entre"><span>${CRENEAUX[c].nom}</span><select class="saisie" style="width:150px" name="temps-${c}">${choixTemps(p.temps[c])}</select></label>`).join('')}</section>
     <button class="btn">${etat.profil ? 'Enregistrer' : 'Voir mes besoins'}</button>
@@ -575,6 +594,7 @@ async function exporter() {
 }
 
 const sport = creerSport({ etat: () => etat, feuille: () => feuille, esc, n0, nombre, options, pression, titreFeuille, dateLongue, lignePlat, sansAccent, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer });
+const courses = creerCourses({ etat: () => etat, feuille: () => feuille, esc, nombre, euros, options, pression, titreFeuille, dateLongue, lignePlat, ouvrir, fermer, rendre, rendreFeuille, dire, sauver, confirmer, aller: (v) => { ui.onglet = v; rendre(); scrollTo(0, 0); } });
 
 // ---------- Actions ----------
 const actions = {
@@ -593,20 +613,33 @@ const actions = {
     const b = feuille.brouillon;
     if (!b.items.length) return dire('Ajoute au moins un aliment.');
     const j = jourEcrit(), nom = b.nom.trim() || 'Repas libre', mange = b.mange && cleActive() <= cleDate();
-    j.repas = trier([...j.repas, { id: nouvelId(), creneau: b.creneau, recette: b.recette, nom, items: copier(b.items), garde: true, mange }]);
+    const r = { id: nouvelId(), creneau: b.creneau, recette: b.recette, nom, items: copier(b.items), garde: true, mange }, sorti = mange && courses.sortirDuStock(r);
+    j.repas = trier([...j.repas, r]);
     if (b.garder) etat.modeles.push({ id: nouvelId(), nom, favori: false, items: copier(b.items) });
-    sauver(); fermer(); rendre(); dire(mange ? 'Ajouté au journal' : 'Ajouté au menu');
+    sauver(); fermer(); rendre(); dire(sorti ? 'Ajouté au journal, stock mis à jour' : mange ? 'Ajouté au journal' : 'Ajouté au menu');
   },
   cocher: ({ id }) => {
     const r = trouverRepas(id);
-    r.mange = !r.mange;
+    let rendu = false;
+    if (r.mange) { r.mange = false; rendu = courses.rendreAuStock(r); }
+    else if (courses.manger(r)) return; // les quantités sont à confirmer d'abord
     if (feuille) fermer();
-    sauver(); rendre(); dire(r.mange ? 'Noté dans ton journal' : 'Retiré du mangé');
+    sauver(); rendre(); dire(r.mange ? 'Noté dans ton journal' : rendu ? 'Retiré du mangé, stock rétabli' : 'Retiré du mangé');
   },
   'reprendre-modele': ({ id }) => { const m = etat.modeles.find((x) => x.id === id); editeur(brouillonRepas({ nom: m.nom, items: copier(m.items) })); },
   'reprendre-repas': ({ id, v }) => { const r = etat.jours[v].repas.find((x) => x.id === id); editeur(brouillonRepas({ nom: r.nom, recette: r.recette, items: copier(r.items) })); },
   'vers-modele': () => { const r = trouverRepas(feuille.id); editeur({ type: 'modele', nom: r.nom, favori: false, items: copier(r.items) }); },
-  biblio: ({ v }) => { ui.biblio = v; rendre(); scrollTo(0, 0); },
+  plats: ({ v }) => { ui.plats = v || ui.plats; ui.onglet = ui.plats === 'idees' ? 'idees' : 'recettes'; if (ui.plats !== 'idees') ui.biblio = ui.plats; rendre(); scrollTo(0, 0); },
+  'idees-stock': () => { ui.decalage = 0; ui.plats = ui.onglet = 'idees';
+    // Ouvre le repas où le plus de plats finissent un produit urgent.
+    let mieux = null;
+    for (const creneau of creneauxDuJour(etat.profil, jour())) {
+      ui.idee = { creneau, cat: 'stock', page: 0 };
+      const l = listeIdees().liste, note = l.filter((c) => c.urgents.length).length * 100 + l.length;
+      if (!mieux || note > mieux.note) mieux = { note, creneau };
+    }
+    ui.idee.creneau = mieux.creneau;
+    rendre(); scrollTo(0, 0); },
   modele: ({ id }) => { const m = etat.modeles.find((x) => x.id === id); editeur({ type: 'modele', id, nom: m.nom, favori: m.favori, items: copier(m.items) }); },
   'modele-nouveau': () => editeur({ type: 'modele', nom: '', favori: false, items: [] }),
   'modele-favori': () => { feuille.brouillon.favori = !feuille.brouillon.favori; rendreFeuille(); },
@@ -629,7 +662,10 @@ const actions = {
   'produit-corriger': () => { feuille.corriger(); rendreFeuille(); },
   'produit-favori': () => { feuille.favori(); rendre(); },
   'produit-ajouter': () => feuille.ajouter(),
-  'idee-creneau': ({ v }) => { ui.onglet = 'idees'; ui.idee = { ...ui.idee, creneau: v, page: 0 }; rendre(); },
+  'produit-comme': ({ id }) => { feuille.regler({ comme: id }); rendre(); },
+  'produit-stock': () => courses.lotNeuf(feuille.retenir()),
+  'produit-liste': () => courses.ajouterArticle(feuille.retenir()),
+  'idee-creneau': ({ v }) => { ui.plats = ui.onglet = 'idees'; ui.idee = { ...ui.idee, creneau: v, page: 0 }; rendre(); },
   'idee-cat': ({ v }) => { ui.idee.cat = v; ui.idee.page = 0; rendre(); },
   'idee-suite': () => { ui.idee.page++; rendre(); },
   idee: ({ id }) => { const c = listeIdees().liste.find((x) => x.recette.id === id); if (c) ficheRecette(id, c.items, ui.idee.creneau); },
@@ -655,7 +691,7 @@ const actions = {
   modifier: () => { feuille.basculer('modifier'); rendreFeuille(); },
   remplacer: () => { feuille.basculer('remplacer'); rendreFeuille(); },
   garder: () => { const r = trouverRepas(feuille.id); r.garde = !r.garde; sauver(); rendre(); },
-  'supprimer-repas': () => { const j = jourEcrit(), id = feuille.id; j.repas = j.repas.filter((r) => r.id !== id); sauver(); fermer(); rendre(); dire('Repas supprimé'); },
+  'supprimer-repas': () => { const j = jourEcrit(), id = feuille.id; courses.rendreAuStock(trouverRepas(id)); j.repas = j.repas.filter((r) => r.id !== id); sauver(); fermer(); rendre(); dire('Repas supprimé'); },
   'remplacer-par': ({ id }) => {
     const c = feuille.choix.find((x) => x.recette.id === id), j = jourEcrit(), ancien = feuille.id;
     j.repas = j.repas.map((r) => (r.id === ancien ? { ...repasDepuis(r.creneau, c), garde: true } : r));
@@ -664,7 +700,7 @@ const actions = {
   'oter-ingredient': ({ v }) => {
     const r = trouverRepas(feuille.id);
     if (r.items.length === 1) return dire('Il faut au moins un ingrédient. Tu peux supprimer le repas.');
-    r.items.splice(+v, 1); r.garde = true; sauver(); rendre();
+    r.items.splice(+v, 1); r.garde = true; courses.accorder(r); sauver(); rendre();
   },
   'filtre-favoris': () => { ui.filtres.favoris = !ui.filtres.favoris; rendre(); },
   'filtres-zero': () => { for (const k in ui.filtres) ui.filtres[k] = k === 'favoris' ? false : ''; rendre(); },
@@ -672,20 +708,24 @@ const actions = {
   annuler: () => { ui.edition = false; rendre(); scrollTo(0, 0); },
   accepter: ({ id }) => { ui.refuses = ui.refuses.filter((a) => a !== id); $('#refuses').innerHTML = pucesRefuses(); },
   exporter,
-  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancherProduits({}); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
+  effacer: () => confirmer('Tout effacer ?', 'Ton profil, ton journal, tes repas, tes séances, ton stock et tes produits seront supprimés de cet appareil. C’est définitif, sauf si tu as exporté une sauvegarde.', 'Tout effacer', () => { effacer(); etat = etatVide(); brancher(etat); ui.edition = true; ui.refuses = []; ui.onglet = 'accueil'; fermer(); rendre(); scrollTo(0, 0); }),
   confirmer: () => feuille.suite(),
   ...sport.actions,
+  ...courses.actions,
 };
 
 const quantite = (el) => { const g = Math.round(nombre(el.value)); if (g >= 1 && g <= 5000) return g; dire('Indique une quantité entre 1 et 5000.'); return null; };
 const portionUsuelle = (a) => { const u = Object.values(ALIMENTS[a].u); return u.length ? arrondir(a, Math.max(...u)) : 100; };
 const changements = {
   ...sport.changements,
+  ...courses.changements,
   'temps-jour': (el) => { jourEcrit().temps[el.dataset.v] = +el.value; sauver(); rendre(); },
-  quantite: (el) => { const g = quantite(el), r = trouverRepas(feuille.id); if (g) { r.items[+el.dataset.v].g = g; r.garde = true; sauver(); } rendre(); },
-  'ajouter-ingredient': (el) => { if (!el.value) return; const r = trouverRepas(feuille.id); r.items.push({ a: el.value, g: portionUsuelle(el.value) }); r.garde = true; sauver(); rendre(); },
+  quantite: (el) => { const g = quantite(el), r = trouverRepas(feuille.id); if (g) { r.items[+el.dataset.v].g = g; r.garde = true; courses.accorder(r); sauver(); } rendre(); },
+  'ajouter-ingredient': (el) => { if (!el.value) return; const r = trouverRepas(feuille.id); r.items.push({ a: el.value, g: portionUsuelle(el.value) }); r.garde = true; courses.accorder(r); sauver(); rendre(); },
   'libre-nom': (el) => { feuille.brouillon.nom = el.value; },
   'libre-creneau': (el) => { feuille.brouillon.creneau = el.value; },
+  'produit-comme': (el) => { feuille.regler({ comme: el.value || null }); rendre(); },
+  'produit-rayon': (el) => { feuille.regler({ rayon: el.value }); rendre(); },
   'produit-g': (el) => { const g = quantite(el); if (g) feuille.quantite(g); rendreFeuille(); },
   'scan-photo': async (el) => {
     const f = feuille, fichier = el.files[0];
@@ -705,11 +745,12 @@ const changements = {
     if (!f) return;
     let nouveau;
     try { nouveau = lireEtat(JSON.parse(await f.text())); } catch { return dire('Ce fichier n’est pas une sauvegarde valable. Rien n’a changé.'); }
-    confirmer('Remplacer tes données ?', `La sauvegarde contient ${Object.keys(nouveau.jours).length} jour(s). Elle remplacera tout ce qui est sur cet appareil.`, 'Remplacer', () => { etat = nouveau; brancherProduits(etat.produits); ui.edition = !etat.profil; sauver(); fermer(); rendre(); dire('Sauvegarde importée'); });
+    confirmer('Remplacer tes données ?', `La sauvegarde contient ${Object.keys(nouveau.jours).length} jour(s). Elle remplacera tout ce qui est sur cet appareil.`, 'Remplacer', () => { etat = nouveau; brancher(etat); ui.edition = !etat.profil; sauver(); fermer(); rendre(); dire('Sauvegarde importée'); });
   },
 };
 const formulaires = {
   ...sport.formulaires,
+  ...courses.formulaires,
   code: (d) => {
     const code = d.get('code').replace(/\D/g, '');
     if (!codeValide(code)) return dire('Ce code n’est pas valable. Il a 8, 12 ou 13 chiffres.');
@@ -734,7 +775,7 @@ const formulaires = {
 
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) actions[el.dataset.act](el.dataset); });
 document.addEventListener('change', (e) => { const el = e.target.closest('[data-chg]'); if (el) changements[el.dataset.chg](el); });
-document.addEventListener('input', (e) => { if (e.target.dataset.inp === 'q') { ui.filtres.q = e.target.value; $('#resultats').innerHTML = resultats(); } else if (e.target.dataset.inp === 'aliment') $('#aliments').innerHTML = resultatsAliments(e.target.value); else if (e.target.dataset.inp === 'exercice') $('#exercices').innerHTML = sport.resultatsExercices(e.target.value); });
+document.addEventListener('input', (e) => { if (e.target.dataset.inp === 'q') { ui.filtres.q = e.target.value; $('#resultats').innerHTML = resultats(); } else if (e.target.dataset.inp === 'aliment') $('#aliments').innerHTML = resultatsAliments(e.target.value); else if (e.target.dataset.inp === 'exercice') $('#exercices').innerHTML = sport.resultatsExercices(e.target.value); else if (e.target.dataset.inp === 'course') $('#trouves').innerHTML = courses.resultats(e.target.value); });
 document.addEventListener('submit', (e) => { const f = e.target.dataset.form; if (f) { e.preventDefault(); formulaires[f](new FormData(e.target), e.target); } });
 
 // Au retour dans l'app après minuit, « aujourd'hui » doit suivre la date.
