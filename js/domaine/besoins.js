@@ -19,15 +19,16 @@ export const ACTIVITES = {
 };
 
 // Coefficients MET approchés [légère, modérée, intense].
+// famille : l'endurance vide surtout les réserves de glucides, la force demande plus de protéines.
 export const SPORTS = {
-  football: { nom: 'Football', emoji: '⚽', met: [5, 7, 9.5] },
-  musculation: { nom: 'Musculation', emoji: '🏋️', met: [3.5, 5, 6] },
-  course: { nom: 'Course', emoji: '🏃', met: [7, 9.5, 11.5] },
-  velo: { nom: 'Vélo', emoji: '🚴', met: [4.5, 7, 10] },
-  natation: { nom: 'Natation', emoji: '🏊', met: [5, 7, 9.5] },
-  tennisTable: { nom: 'Tennis de table', emoji: '🏓', met: [3, 4, 5] },
-  marche: { nom: 'Marche', emoji: '🚶', met: [2.8, 3.8, 5] },
-  autre: { nom: 'Autre sport', emoji: '🤸', met: [4, 6, 8] },
+  football: { nom: 'Football', emoji: '⚽', famille: 'endurance', met: [5, 7, 9.5] },
+  musculation: { nom: 'Musculation', emoji: '🏋️', famille: 'force', met: [3.5, 5, 6] },
+  course: { nom: 'Course', emoji: '🏃', famille: 'endurance', met: [7, 9.5, 11.5] },
+  velo: { nom: 'Vélo', emoji: '🚴', famille: 'endurance', met: [4.5, 7, 10] },
+  natation: { nom: 'Natation', emoji: '🏊', famille: 'endurance', met: [5, 7, 9.5] },
+  tennisTable: { nom: 'Tennis de table', emoji: '🏓', famille: 'douce', met: [3, 4, 5] },
+  marche: { nom: 'Marche', emoji: '🚶', famille: 'douce', met: [2.8, 3.8, 5] },
+  autre: { nom: 'Autre sport', emoji: '🤸', famille: 'douce', met: [4, 6, 8] },
 };
 export const INTENSITES = ['Légère', 'Modérée', 'Intense'];
 
@@ -66,10 +67,11 @@ export function besoins(profil, seances = []) {
 
   // Poids de référence plafonné, pour ne pas gonfler les protéines en cas de surpoids.
   const ref = Math.min(profil.poids, 27 * (profil.taille / 100) ** 2);
-  const prot = Math.round(ref * OBJECTIFS[profil.objectif].prot);
+  const parKg = Math.max(OBJECTIFS[profil.objectif].prot, ...seances.map((s) => (SPORTS[s.type].famille === 'force' ? 1.6 : SPORTS[s.type].famille === 'endurance' && s.duree >= 60 ? 1.5 : 0)));
+  const prot = Math.round(ref * parKg);
   const lip = Math.round(Math.max(0.8 * ref, (base * 0.28 + sport * 0.15) / 9));
   const gluc = Math.max(0, Math.round((kcal - prot * 4 - lip * 9) / 4));
-  const heures = seances.reduce((t, s) => t + s.duree / 60, 0);
-  const eau = Math.round((profil.poids * 0.03 + heures * 0.6) * 10) / 10;
+  const sueur = seances.reduce((t, s) => t + s.duree / 60 * [0.4, 0.6, 0.8][s.intensite], 0);
+  const eau = Math.round((profil.poids * 0.03 + sueur) * 10) / 10;
   return { kcal, prot, gluc, lip, eau, sport: Math.round(sport), base: Math.round(base), motif: aj.motif };
 }

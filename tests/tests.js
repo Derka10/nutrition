@@ -4,7 +4,11 @@ import { adapter, allergenes, apports, cout, coutComplet, compatible, additionne
 import { CATALOGUE, RECETTE, candidats, cibles, composer, creneauxDuJour, tempsPour } from '../js/domaine/planning.js';
 import { codeValide, lireImage, lireLigne, normaliser } from '../js/domaine/codebarres.js';
 import { brancherProduits, chercherProduit, depuisOFF, idProduit, incoherent, lireProduit, valeursManquantes } from '../js/domaine/produits.js';
-import { ajouterJours, cleDate, ecartJours, lireEtat } from '../js/stockage.js';
+import { ajouterJours, cleDate, ecartJours, etatVide, lireEtat, valeurSerie } from '../js/stockage.js';
+import { jourSemaine, lundi } from '../js/domaine/dates.js';
+import { aConfirmer, comptees, conseils, depuisModele, ecrireSeance, retirerSeance, seancesDuJour } from '../js/domaine/sport.js';
+import { historique, piste, records, recordsBattus, repartition, semaines, unRM } from '../js/domaine/progression.js';
+import { plafond } from '../js/graphiques.js';
 
 const lignes = [];
 let rates = 0;
@@ -288,6 +292,125 @@ test('Sauvegarde : journal, mes repas et produits', () => {
   egal(l.modeles.map((m) => [m.nom, m.favori, m.items]), [['Bol', true, [{ a: id, g: 125 }]]]);
   egal([l.jours['2026-12-29'].cible.kcal, l.jours['2026-12-29'].repas[0].mange, l.jours['2026-12-29'].repas[0].items.length], [2400, true, 1]);
   egal(lireEtat(JSON.parse(JSON.stringify(l))).modeles[0].items, l.modeles[0].items);
+});
+// ---------- Sport ----------
+// 2026-12-29 est un mardi.
+const modele = (o = {}) => ({ id: 'm1', nom: 'Foot', type: 'football', heure: '19:00', duree: 90, intensite: 2, jours: [2], debut: '2026-12-01', fin: null, actif: true, exos: [], ...o });
+const avec = (o = {}) => ({ ...etatVide(), profil: profil(), ...o });
+const muscu = (series, o = {}) => ({ id: `s${Math.random().toString(36).slice(2)}`, occ: null, nom: '', type: 'musculation', heure: '18:00', duree: 60, intensite: 1, statut: 'faite', ressenti: null, note: '', exos: [{ ex: 'devCouche', repos: 90, ressenti: null, note: '', series }], ...o });
+const serie = (reps, kg, n = 1) => Array.from({ length: n }, () => ({ reps, kg }));
+const relire = (e) => lireEtat(JSON.parse(JSON.stringify(e)));
+
+test('Dates : jours de la semaine', () => {
+  egal([jourSemaine('2026-12-29'), jourSemaine('2027-01-03'), lundi('2027-01-03'), lundi('2026-12-28')], [2, 7, '2026-12-28', '2026-12-28']);
+});
+test('Récurrence : bons jours, début, fin et pause', () => {
+  const e = avec({ seances: [modele({ debut: '2026-12-15', fin: '2027-01-05' })] });
+  const vus = Array.from({ length: 60 }, (_, i) => ajouterJours('2026-12-01', i)).filter((c) => seancesDuJour(e, c).length);
+  egal(vus, ['2026-12-15', '2026-12-22', '2026-12-29', '2027-01-05']);
+  e.seances[0].actif = false;
+  egal(seancesDuJour(e, '2026-12-29'), []);
+  egal(e.jours, {});
+});
+test('Récurrence : modifier ou annuler un jour ne touche pas les autres', () => {
+  const e = avec({ seances: [modele()] }), avant = JSON.stringify(e.seances);
+  const s = seancesDuJour(e, '2026-12-29')[0];
+  ecrireSeance(e, '2026-12-29', { ...s, duree: 45 });
+  egal(seancesDuJour(e, '2026-12-29').map((x) => x.duree), [45]);
+  egal(seancesDuJour(e, '2027-01-05').map((x) => x.duree), [90]);
+  retirerSeance(e, '2026-12-29', seancesDuJour(e, '2026-12-29')[0]);
+  egal([seancesDuJour(e, '2026-12-29').length, seancesDuJour(relire(e), '2026-12-29').length, seancesDuJour(e, '2027-01-05').length], [0, 0, 1]);
+  egal(JSON.stringify(e.seances), avant);
+});
+test('Récurrence : déplacer une séance ne la double pas', () => {
+  const e = avec({ seances: [modele({ jours: [2, 4] })] }), s = seancesDuJour(e, '2026-12-29')[0];
+  ecrireSeance(e, '2026-12-31', s, '2026-12-29');
+  egal(['2026-12-29', '2026-12-31', '2027-01-05'].map((c) => seancesDuJour(relire(e), c).length), [0, 2, 1]);
+  const deplacee = e.jours['2026-12-31'].sport[0];
+  ecrireSeance(e, '2027-01-01', deplacee, '2026-12-31');
+  egal(['2026-12-31', '2027-01-01'].map((c) => seancesDuJour(e, c).length), [1, 1]);
+});
+test('Séances : une séance prévue n’est jamais comptée comme faite', () => {
+  const e = avec({ seances: [modele()] });
+  egal([comptees(e, '2026-12-22', '2026-12-29').length, comptees(e, '2026-12-29', '2026-12-29').length], [0, 1]);
+  egal(semaines(e, '2026-12-29').reduce((t, x) => t + x.seances, 0), 0);
+  egal([aConfirmer(e, '2026-12-29', 10 * 60).length, aConfirmer(e, '2026-12-29', 21 * 60).length], [2, 3]);
+  ecrireSeance(e, '2026-12-22', { ...seancesDuJour(e, '2026-12-22')[0], statut: 'faite' });
+  ecrireSeance(e, '2026-12-15', { ...seancesDuJour(e, '2026-12-15')[0], statut: 'manquee' });
+  egal([comptees(e, '2026-12-22', '2026-12-29').length, comptees(e, '2026-12-15', '2026-12-29').length, aConfirmer(e, '2026-12-29', 0).length], [1, 0, 0]);
+});
+test('Séances : le modèle reste intact quand on change les séries du jour', () => {
+  const m = modele({ exos: [{ ex: 'squat', repos: null, ressenti: null, note: '', series: serie(10, 60, 3) }] }), s = depuisModele(m, m.id);
+  s.exos[0].series[0].kg = 80;
+  egal(m.exos[0].series[0].kg, 60);
+});
+test('Progression : records, volume et 1RM estimé', () => {
+  const e = avec();
+  ecrireSeance(e, '2026-12-01', muscu(serie(10, 60, 3)));
+  ecrireSeance(e, '2026-12-08', muscu([...serie(8, 65, 2), { reps: null, kg: null }]));
+  ecrireSeance(e, '2026-12-15', muscu(serie(5, 100), { statut: 'prevue' }));
+  const h = historique(e, 'devCouche');
+  egal(h.map((x) => [x.m.kg, x.m.volume]), [[60, 1800], [65, 1040]]);
+  egal(records(h, 'charge').map((r) => [r.k, Math.round(r.valeur), r.cle]), [['kg', 65, '2026-12-08'], ['rm', 82, '2026-12-08'], ['volume', 1800, '2026-12-01']]);
+  egal([unRM({ reps: 1, kg: 100 }), unRM({ reps: 20, kg: 50 }), unRM({ reps: 5, kg: null })], [100, null, null]);
+  const bat = ecrireSeance(e, '2026-12-22', muscu(serie(3, 70))), non = ecrireSeance(e, '2026-12-23', muscu(serie(12, 70)));
+  egal([recordsBattus(e, bat).length, recordsBattus(e, non).length], [0, 0]);
+  egal(recordsBattus(e, ecrireSeance(e, '2026-12-24', muscu(serie(3, 72.5)))), ['devCouche']);
+});
+test('Progression : pistes prudentes, sans rien modifier', () => {
+  const x = { mode: 'charge', groupe: 'pecs' }, h = (series, ressenti = null) => ({ series, ressenti, m: { kg: Math.max(...series.map((s) => s.kg)) } });
+  vrai(piste([h(serie(12, 60, 3))], x).includes('62,5 kg'));
+  vrai(piste([h(serie(8, 60, 3))], x).includes('répétition de plus'));
+  vrai(piste([h(serie(12, 8, 3))], x).includes('répétition de plus'), 'saut trop grand sur une petite charge');
+  vrai(piste([h(serie(12, 60, 3), 1)], x).includes('refais'));
+  vrai(piste([h(serie(8, 70)), h(serie(8, 65)), h(serie(8, 60))], x).includes('baisse'));
+  egal(piste([], x), null);
+});
+test('Progression : semaines et répartitions', () => {
+  const e = avec();
+  ecrireSeance(e, '2026-12-28', muscu(serie(10, 50, 4)));
+  ecrireSeance(e, '2026-12-27', { ...depuisModele(modele()), statut: 'faite' });
+  ecrireSeance(e, '2026-10-01', muscu(serie(10, 50, 4)));
+  const s = semaines(e, '2026-12-30');
+  egal([s.length, s[7], s[6].seances, s[6].charge], [8, { cle: '2026-12-28', seances: 1, minutes: 60, volume: 2000, charge: 120 }, 1, 270]);
+  egal(repartition(e, '2026-12-30'), { sports: [['football', { n: 1, minutes: 90 }], ['musculation', { n: 1, minutes: 60 }]], groupes: [['pecs', 4]] });
+});
+test('Graphiques : graduations rondes et suffisantes', () => {
+  for (const x of [0, 1, 3, 7, 42, 95, 180, 1234, 26500]) vrai(plafond(x) >= x && plafond(x) <= Math.max(2, x * 2), `${x} : ${plafond(x)}`);
+});
+test('Sport et repas : football, musculation et course diffèrent', () => {
+  const p = profil(), s = (type, o = {}) => ({ type, duree: 90, intensite: 1, heure: '18:00', ...o });
+  const [f, m, c] = ['football', 'musculation', 'course'].map((t) => besoins(p, [s(t)]));
+  vrai(f.gluc > m.gluc && c.gluc > f.gluc && f.kcal > m.kcal);
+  const h = profil({ objectif: 'habitudes' });
+  vrai(besoins(h, [s('musculation')]).prot > besoins(h).prot);
+  const textes = ['football', 'musculation', 'course'].map((t) => conseils(p, [s(t)]).join());
+  egal(new Set(textes).size, 3);
+  vrai(conseils(p, [s('musculation', { groupes: ['quadris'] })]).join().includes('quadriceps'));
+  egal([conseils(p, [], [s('football')]).length, conseils(p, [], []).length], [1, 0]);
+  const diner = (sp) => { const j = jour({ sport: [sp] }); return candidats(p, 'diner', { cible: cibles(p, j).diner, jour: j }).slice(0, 8); };
+  const moy = (l, k) => l.reduce((t, x) => t + x.n[k] / x.n.kcal, 0) / l.length;
+  vrai(moy(diner(s('course')), 'gluc') > moy(diner(s('musculation')), 'gluc'), 'dîner après course pas plus riche en glucides');
+});
+test('Sauvegarde : les séances des lots 1 et 2 sont reprises, à confirmer', () => {
+  const l = lireEtat({ version: 1, profil: profil(), jours: { '2026-12-29': { sport: [foot, { type: 'curling', duree: 5 }], temps: {}, repas: [] } } });
+  const s = l.jours['2026-12-29'].sport;
+  egal(s.map((x) => [x.type, x.duree, x.heure, x.statut, x.exos.length]), [['football', 90, '20:00', 'prevue', 0]]);
+  egal([l.seances, l.exercices, l.brouillon], [[], {}, null]);
+});
+test('Sauvegarde : séances, modèles, exercices créés et brouillon', () => {
+  const e = avec({ seances: [modele({ exos: [{ ex: 'x-1', repos: 60, ressenti: null, note: 'lent', series: serie(8, 20, 2) }] })], exercices: { 'x-1': { id: 'x-1', nom: 'Tirage maison', groupe: 'dos', mode: 'charge' }, __proto__x: { nom: 'non' } } });
+  const s = ecrireSeance(e, '2026-12-29', { ...seancesDuJour(e, '2026-12-29')[0], statut: 'faite', ressenti: 4, note: 'ok' });
+  e.brouillon = { ...seancesDuJour(e, '2027-01-05')[0], quoi: 'seance', cle: '2027-01-05', origine: '2027-01-05', neuve: false };
+  const l = relire(e);
+  egal(Object.keys(l.exercices), ['x-1']);
+  egal(l.seances, e.seances);
+  egal(l.jours['2026-12-29'].sport[0], s);
+  egal([l.brouillon.id, l.brouillon.occ, l.brouillon.exos.length], ['v:m1', 'm1', 1]);
+  egal(relire(l), l);
+  const sale = relire({ ...e, seances: [modele({ jours: [2, 9, 'x'], fin: '2020-01-01', exos: [{ ex: 'inconnu', series: [] }] }), { nom: 'x' }] });
+  egal([sale.seances.length, sale.seances[0].jours, sale.seances[0].fin, sale.seances[0].exos], [1, [2], null, []]);
+  egal([valeurSerie('reps', 9.6), valeurSerie('kg', -1), valeurSerie('kg', 22.5), valeurSerie('kg', NaN)], [10, null, 22.5, null]);
 });
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
   const sw = await (await fetch('../sw.js')).text(), vus = new Set();

@@ -1,7 +1,8 @@
 // Moteur de propositions : choisit des plats selon calories, temps, sport et variété.
 import { ALIMENTS } from '../data/aliments.js';
 import { RECETTES } from '../data/recettes.js';
-import { besoins } from './besoins.js';
+import { GROS_GROUPES } from '../data/exercices.js';
+import { SPORTS, besoins } from './besoins.js';
 import { additionner, adapter, allergenes, apports, compatible, cout, niveauBudget } from './cuisine.js';
 
 export const CRENEAUX = {
@@ -103,6 +104,14 @@ export function contexteSport(jour, creneau) {
   return null;
 }
 
+/** Poids des glucides et des protéines dans le repas d'après, selon l'effort fourni. */
+function besoinApres(jour, creneau) {
+  const s = jour.sport.filter((x) => x.duree >= 30 && (repasApres(x) === creneau || creneau === 'collation')).sort((a, b) => b.duree - a.duree)[0];
+  const f = SPORTS[s.type].famille;
+  if (f === 'force') return { gluc: s.groupes?.some((g) => GROS_GROUPES.includes(g)) ? 25 : 12, prot: 0.35 };
+  return f === 'endurance' ? { gluc: 40, prot: 0.2 } : { gluc: 10, prot: 0.15 };
+}
+
 /**
  * Candidats classés pour un créneau.
  * ctx : { cible, jour, recents: Map id -> jours écoulés, favoris: [], filtre: fn, evites: Set }
@@ -110,6 +119,7 @@ export function contexteSport(jour, creneau) {
 export function candidats(profil, creneau, ctx) {
   const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set() } = ctx;
   const sport = contexteSport(jour, creneau);
+  const apres = sport === 'apres' ? besoinApres(jour, creneau) : null;
   const res = [];
   for (const r of CATALOGUE) {
     if (!r.types.includes(creneau) || evites.has(r.id) || r.temps > cible.temps) continue;
@@ -124,7 +134,7 @@ export function candidats(profil, creneau, ctx) {
     note -= Math.max(0, aj.facteur - 1.4) * 40;
     const partGluc = n.gluc * 4 / n.kcal, partLip = n.lip * 9 / n.kcal;
     if (sport === 'avant') note += (partGluc - 0.5) * 70 - Math.max(0, partLip - 0.3) * 50;
-    if (sport === 'apres') note += (partGluc - 0.45) * 30 + Math.min(n.prot, 30) / 5;
+    if (apres) note += (partGluc - 0.45) * apres.gluc + Math.min(n.prot, 40) * apres.prot;
     if (recents.has(r.id)) note -= 40 / recents.get(r.id);
     if (favoris.includes(r.id)) note += 8;
     if (profil.budget === 'eco') note -= r.prix * 5;
