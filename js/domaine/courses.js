@@ -1,9 +1,10 @@
 // Stock, péremption, liste de courses et budget. Uniquement des quantités précises.
 import { ALIMENTS } from '../data/aliments.js';
-import { FORMATS, SYNONYMES } from '../data/formats.js';
+import { FORMATS, GARDE, SYNONYMES } from '../data/formats.js';
 import { famille } from './cuisine.js';
 import { ajouterJours, ecartJours, lundi } from './dates.js';
 import { nouvelId } from './planning.js';
+import { RESTE_MIN, apresUsage } from './restes.js';
 
 export const sansAccent = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').toLowerCase();
 
@@ -128,13 +129,45 @@ export function listeCourses(etat, auj) {
     const x = ALIMENTS[a], format = formatDe(etat, a);
     // 5 % de tolérance : on n'achète pas un second paquet pour quelques grammes.
     const conseil = format ? Math.max(1, Math.ceil(aAcheter / format.g - 0.05)) : 1;
-    const n = choix.n ?? conseil, achat = format ? n * format.g : Math.max(x.pas, Math.ceil(aAcheter / x.pas) * x.pas) * n;
+    // `choix.g` : quantité vraiment prise, quand le magasin n'en vend pas moins.
+    const n = choix.n ?? conseil, achat = choix.g ?? (format ? n * format.g : Math.max(x.pas, Math.ceil(aAcheter / x.pas) * x.pas) * n);
     const note = prixDe(etat, a), prix = note ? note.prix * achat / note.g : x.prix === null ? null : x.prix * achat / 1000;
-    lignes.push({ a, besoin: b?.g || 0, stock, manque, voulu, repas: [...(b?.repas || [])], format, n, achat, prix, confirme: !!note, coche: !!choix.coche, placard: auPlacard(a) && !voulu && !choix.coche, rayon: x.rayon });
+    lignes.push({ a, besoin: b?.g || 0, stock, manque, voulu, repas: [...(b?.repas || [])], format, n, achat, pris: choix.g ?? null, restera: GARDE[a] ? Math.max(0, stock + achat - (b?.g || 0)) : 0, prix, confirme: !!note, coche: !!choix.coche, placard: auPlacard(a) && !voulu && !choix.coche, rayon: x.rayon });
   }
   lignes.sort((p, q) => ALIMENTS[p.a].nom.localeCompare(ALIMENTS[q.a].nom, 'fr'));
   const comptees = lignes.filter((l) => !l.placard);
   return { lignes, libres: c.manuels.filter((m) => !m.a), total: comptees.reduce((t, l) => t + (l.prix || 0), 0), sansPrix: comptees.filter((l) => l.prix === null).length };
+}
+
+/**
+ * Légumes et fruits frais qui resteront une fois les repas prévus cuisinés : Map aliment -> grammes, le plus fragile d'abord.
+ * `remplace(jour, repas)` : vrai pour un repas qu'on s'apprête à changer, qui ne réserve donc rien.
+ */
+export function restesPrevus(etat, auj, remplace = () => false) {
+  const c = etat.courses, tenu = etat.stock.length > 0, dispo = new Map(), besoin = new Map(), voulus = new Map();
+  const plus = (m, a, g) => m.set(a, (m.get(a) || 0) + g);
+  for (const l of etat.stock) {
+    const a = famille(l.a);
+    // Sans date, un légume rangé il y a trop longtemps n'est sans doute plus là, ou plus bon.
+    if (GARDE[a] && !perime(l, auj) && (l.peremption || ecartJours(l.entree, auj) <= GARDE[a] * 1.5)) plus(dispo, a, l.g);
+  }
+  for (let i = tenu ? 0 : -1; i <= 3; i++) {
+    const cle = ajouterJours(auj, i);
+    for (const r of etat.jours[cle]?.repas || []) {
+      // Stock tenu : un repas mangé en est déjà sorti. Sinon, on suppose le paquet entamé.
+      if (remplace(cle, r) || (r.mange ? tenu : i < 0)) continue;
+      for (const { a, g } of r.items) if (GARDE[famille(a)] && !(c.retires[famille(a)] >= cle)) plus(besoin, famille(a), g);
+    }
+  }
+  for (const m of c.manuels) if (m.a && GARDE[famille(m.a)]) plus(voulus, famille(m.a), m.g);
+  const res = [];
+  for (const a of new Set([...dispo.keys(), ...besoin.keys(), ...voulus.keys()])) {
+    const b = besoin.get(a) || 0, s = dispo.get(a) || 0, v = voulus.get(a) || 0, x = c.choix[a] || {}, f = formatDe(etat, a)?.g;
+    const achete = b > s || v || x.coche, pris = achete ? x.g ?? (x.n && f ? x.n * f : null) : null;
+    const reste = pris !== null ? s + pris - b : v ? apresUsage(s, b + v, f) + v : apresUsage(s, b, f);
+    if (reste >= RESTE_MIN) res.push([a, Math.round(reste)]);
+  }
+  return new Map(res.sort((x, y) => GARDE[x[0]] - GARDE[y[0]]));
 }
 
 /** Enlève une ligne : les repas déjà prévus n'y reviendront pas, les suivants oui. */

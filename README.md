@@ -44,6 +44,7 @@ Le besoin complet est dans [le cahier des charges](Cahier%20des%20charges%20appl
 - Agenda : événements ponctuels ou hebdomadaires, import de fichiers `.ics`, suivi d'un lien par le serveur. Il règle le temps de cuisine, propose des plats à emporter et dit quoi anticiper.
 - Rappels, désactivés au départ, réglables un par un, huit par jour au plus. Ils passent par un [petit serveur gratuit](serveur/LISEZMOI.md) qui ne reçoit que des heures et des textes neutres.
 - Assistant et photo d'assiette : l'app prépare la demande, l'utilisateur la partage à son appli d'IA. Aucun service payant. Les macros d'une photo sont recalculées avec Ciqual.
+- Restes : un légume vendu en plus grande quantité que prévu oriente les plats suivants, dont la quantité s'ajuste un peu pour le finir.
 - Tendance du poids : ajustement calorique proposé, jamais appliqué sans accord.
 
 ## Lancer

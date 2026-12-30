@@ -30,6 +30,15 @@ export const FORMATS = Object.fromEntries([
   ...F('pièce', { baguette: 250, mozzarella: 125, chevre: 180, ail: 50, brocoli: 400, chouFleur: 900, citron: 45, gingembre: 100 }),
 ]);
 
+/**
+ * Légumes et fruits frais qui s'abîment, avec leur durée de garde habituelle au frais, en jours.
+ * Ordre de grandeur pour choisir quoi cuisiner d'abord, pas une date limite.
+ */
+export const GARDE = {
+  salade: 3, epinard: 3, fraise: 3, champignon: 4, avocat: 4, brocoli: 5, banane: 5, myrtille: 5, mangue: 5,
+  tomate: 6, tomateCerise: 6, concombre: 6, courgette: 6, aubergine: 6, chouFleur: 7, poire: 7, poivron: 8, poireau: 8, carotte: 14,
+};
+
 /** Autres noms, dont l'espagnol des étiquettes. Sert à la recherche et à reconnaître un produit. */
 export const SYNONYMES = {
   riz: 'arroz redondo', basmati: 'arroz basmati', pates: 'pasta spaghetti macarrones penne', patesCompletes: 'pasta integral', nouilles: 'fideos noodles', semoule: 'couscous cuscus',

@@ -10,7 +10,9 @@ import { aConfirmer, comptees, conseils, depuisModele, ecrireSeance, retirerSean
 import { historique, piste, records, recordsBattus, repartition, semaines, unRM } from '../js/domaine/progression.js';
 import { plafond } from '../js/graphiques.js';
 import { FORMATS, SYNONYMES } from '../js/data/formats.js';
-import { aFinir, ajouterStock, auPlacard, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, deviner, disponible, formatDe, lireQuantite, listeCourses, manquants, ranger, restituer, retirerLigne, suiviBudget } from '../js/domaine/courses.js';
+import { aFinir, ajouterStock, auPlacard, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, deviner, disponible, formatDe, lireQuantite, listeCourses, manquants, ranger, restesPrevus, restituer, retirerLigne, suiviBudget } from '../js/domaine/courses.js';
+import { GARDE } from '../js/data/formats.js';
+import { apresUsage, finir, utiliser } from '../js/domaine/restes.js';
 import { brancherPrix } from '../js/domaine/planning.js';
 import { brancher } from '../js/stockage.js';
 import { annulerPrise, apportsPrises, bilanSemaine, boire, conseilForme, dosesRestantes, dureeNuit, ecartCouchers, mesures, noterCorps, objectifEau, prendre, prevus } from '../js/domaine/suivi.js';
@@ -872,6 +874,73 @@ await testA('Serveur : chaque rappel part une fois, signé, et s’arrête si le
 test('Serveur : adresse limitée à workers.dev', () => {
   egal(['https://a.b.workers.dev', 'http://a.workers.dev', 'https://a.workers.dev.evil.com', 'https://evil.com/.workers.dev', 'https://a.workers.dev/x'].map(adresseValide), [true, false, false, false, false]);
 });
+// ---------- Restes ----------
+const FMT = (a) => formatDe(etatVide(), a)?.g;
+test('Restes : durées de garde sur de vrais aliments frais', () => { for (const a of Object.keys(GARDE)) vrai(ALIMENTS[a]?.rayon === 'Fruits et légumes' && FMT(a), a); });
+test('Restes : paquet entier, quantité vraiment prise, repas suivants déduits', () => {
+  const e = maison([repas({ brocoli: 150, riz: 80 })]);
+  egal([...restesPrevus(e, AUJ)], [['brocoli', 250]]);
+  egal(lig(e, 'brocoli').restera, 250);
+  e.courses.choix.brocoli = { g: 900, coche: true };
+  egal([lig(e, 'brocoli').achat, restesPrevus(e, AUJ).get('brocoli')], [900, 750]);
+  egal(relire(e).courses.choix.brocoli, { g: 900, coche: true });
+  ranger(e, AUJ);
+  egal([e.stock[0].g, restesPrevus(e, AUJ).get('brocoli')], [900, 750]);
+  e.jours[DEMAIN] = jour({ repas: [repas({ brocoli: 740 })] });
+  egal(restesPrevus(e, AUJ).size, 0);
+  egal(restesPrevus(e, AUJ, (c) => c === DEMAIN).get('brocoli'), 750);
+});
+test('Restes : repas mangé, stock ancien ou périmé', () => {
+  const hier = '2026-12-29', e = maison([]);
+  e.jours[hier] = jour({ repas: [repas({ salade: 60 }, { mange: true })] });
+  egal(restesPrevus(e, AUJ).get('salade'), 140);
+  e.stock = [{ id: 's', a: 'champignon', g: 200, peremption: null, entree: hier }];
+  egal([...restesPrevus(e, AUJ)], [['champignon', 200]]); // stock tenu : il fait foi
+  e.stock[0].entree = '2026-12-10'; egal(restesPrevus(e, AUJ).size, 0);
+  e.stock[0].peremption = hier; egal(restesPrevus(e, AUJ).size, 0);
+});
+test('Restes : la quantité s’ajuste, un rachat ne compte pas', () => {
+  const g = (r) => ({ restes: new Map(Object.entries(r)), format: FMT });
+  const f = finir([{ a: 'brocoli', g: 200 }, { a: 'riz', g: 80 }], g({ brocoli: 250 }));
+  egal([f.items, f.utilises], [[{ a: 'brocoli', g: 250 }, { a: 'riz', g: 80 }], ['brocoli']]);
+  vrai(f.bonus > 10);
+  egal(finir([{ a: 'champignon', g: 150 }], g({ champignon: 50 })).bonus, 0);
+  egal([apresUsage(250, 200, 400), apresUsage(100, 200, 400), apresUsage(0, 410, 400)], [50, 300, 0]);
+});
+test('Restes : composer finit bien plus souvent les légumes', () => {
+  const reste = (avec) => {
+    const h = hasard(11); let t = 0;
+    for (let i = 0; i < 25; i++) {
+      const gaspi = { restes: new Map([['brocoli', 250], ['champignon', 150]]), format: FMT };
+      const { repas: l } = composer(profil(), [jour()], avec ? { gaspi } : {}, h), fin = new Map(gaspi.restes);
+      egal(gaspi.restes.get('brocoli'), 250);
+      utiliser({ restes: fin, format: FMT }, l[0].flatMap((r) => r.items));
+      t += fin.get('brocoli') + fin.get('champignon');
+      if (avec) { const k = additionner(l[0].map((r) => apports(r.items))).kcal; proche(k / besoins(profil()).kcal, 1, 0.08); }
+    }
+    return t / 25;
+  };
+  const sans = reste(false), avec = reste(true);
+  vrai(avec < sans * 0.7, `${Math.round(avec)} g contre ${Math.round(sans)} g`);
+  return `${Math.round(sans)} g sans, ${Math.round(avec)} g avec`;
+});
+test('Restes : sur deux jours, moins de légumes perdus et plats toujours variés', () => {
+  const total = (avec) => {
+    const h = hasard(5); let t = 0;
+    for (let i = 0; i < 25; i++) {
+      const { repas: l } = composer(profil(), [jour(), jour()], avec ? { gaspi: { restes: new Map(), format: FMT } } : {}, h), fin = new Map();
+      egal(new Set(l.flat().map((r) => r.recette)).size, l.flat().length);
+      const b = new Map(); for (const i of l.flat().flatMap((r) => r.items)) b.set(i.a, (b.get(i.a) || 0) + i.g);
+      utiliser({ restes: fin, format: FMT }, [...b].map(([a, g]) => ({ a, g })));
+      t += [...fin.values()].reduce((x, y) => x + y, 0);
+    }
+    return t / 25;
+  };
+  const sans = total(false), avec = total(true);
+  vrai(avec < sans, `${Math.round(avec)} g contre ${Math.round(sans)} g`);
+  return `${Math.round(sans)} g sans, ${Math.round(avec)} g avec`;
+});
+
 await testA('Hors ligne : tous les fichiers du code sont dans la liste', async () => {
   const sw = await (await fetch('../sw.js')).text(), vus = new Set();
   const suivre = async (chemin) => {

@@ -1,7 +1,7 @@
 // Onglet Courses : liste, stock, budget. Et validation d'un repas mangé, qui met le stock à jour.
 import { ALIMENTS } from './data/aliments.js';
 import { RAYONS } from './data/formats.js';
-import { PERIODES, aFinir, ajouterStock, auPoids, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, disponible, formatDe, listeCourses, perime, ranger, restituer, retirerLigne, suiviBudget } from './domaine/courses.js';
+import { PERIODES, aFinir, ajouterStock, auPoids, budgetPour, chercherAliments, contexteStock, deduire, depensesParSemaine, disponible, formatDe, listeCourses, perime, ranger, restesPrevus, restituer, retirerLigne, suiviBudget } from './domaine/courses.js';
 import { cout, coutComplet, famille, mesurePrecise } from './domaine/cuisine.js';
 import { ajouterJours, cleDate, dateValide } from './domaine/dates.js';
 import { nouvelId } from './domaine/planning.js';
@@ -24,8 +24,16 @@ export function creerCourses(o) {
   const maj = () => { o.sauver(); o.rendre(); };
 
   // ---------- Liste ----------
-  const achat = (l) => (l.format ? (l.format.nom === 'pièce' ? `${l.n} pièce${l.n > 1 ? 's' : ''}, environ ${mesurePrecise(l.a, l.achat)}` : `${l.n > 1 ? `${l.n} × ` : ''}${l.format.nom} de ${mesurePrecise(l.a, l.format.g)}`) : mesurePrecise(l.a, l.achat));
-  const ligne = (l) => `<div class="ligne article ${l.coche ? 'fait' : ''}"><button class="coche" data-act="article-cocher" data-id="${l.a}" data-n="${l.n}" ${pression(l.coche)} aria-label="${esc(nom(l.a))} : dans le panier">✓</button><button class="texte" data-act="article" data-id="${l.a}"><strong>${esc(nom(l.a))}</strong><span class="petit nb">${achat(l)}${l.manque ? ` · besoin de ${mesurePrecise(l.a, l.manque)}` : ''}</span></button><span class="petit nb prix">${prix(l)}</span></div>`;
+  const achat = (l) => (l.pris ? mesurePrecise(l.a, l.achat) : l.format ? (l.format.nom === 'pièce' ? `${l.n} pièce${l.n > 1 ? 's' : ''}, environ ${mesurePrecise(l.a, l.achat)}` : `${l.n > 1 ? `${l.n} × ` : ''}${l.format.nom} de ${mesurePrecise(l.a, l.format.g)}`) : mesurePrecise(l.a, l.achat));
+  const ligne = (l) => `<div class="ligne article ${l.coche ? 'fait' : ''}"><button class="coche" data-act="article-cocher" data-id="${l.a}" data-n="${l.n}" ${pression(l.coche)} aria-label="${esc(nom(l.a))} : dans le panier">✓</button><button class="texte" data-act="article" data-id="${l.a}"><strong>${esc(nom(l.a))}</strong><span class="petit nb">${achat(l)}${l.manque ? ` · besoin de ${mesurePrecise(l.a, l.manque)}` : ''}${l.restera >= 40 && l.besoin ? ` · il en restera ${n10(l.restera)} g` : ''}</span></button><span class="petit nb prix">${prix(l)}</span></div>`;
+
+  const n10 = (g) => Math.round(g / 10) * 10;
+  const listeRestes = (m) => { const l = [...m].slice(0, 4).map(([a, g]) => `<b>${esc(nom(a))}</b> (${n10(g)} g)`); return l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l.at(-1)}` : l[0]; };
+  /** Ce qui restera une fois les repas prévus cuisinés, et de quoi le finir. */
+  function carteRestes() {
+    const m = restesPrevus(etat(), auj());
+    return m.size ? `<section class="carte"><h3>Restes à finir</h3><p class="nb">Après tes repas prévus, il devrait rester environ : ${listeRestes(m)}.</p><button class="btn second" data-act="idees-restes">Trouver un plat pour demain</button><p class="petit">Quand tu composes tes journées, l’app cherche déjà des plats qui les utilisent.</p></section>` : '';
+  }
 
   function vueListe() {
     const { lignes, libres, total, sansPrix } = listeCourses(etat(), auj()), c = etat().courses;
@@ -41,6 +49,7 @@ export function creerCourses(o) {
       ${repas || liste.length ? '' : '<button class="btn" data-act="onglet" data-v="accueil">Composer mes repas</button>'}</section>
     ${parRayon(liste, (l) => l.rayon).map(([r, l]) => `<section class="carte"><h3>${RAYONS[r]} ${r}</h3><div class="liste">${l.map(ligne).join('')}</div></section>`).join('')}
     ${libres.length ? `<section class="carte"><h3>🛒 Autres</h3><div class="liste">${libres.map((m) => `<div class="ligne article ${m.coche ? 'fait' : ''}"><button class="coche" data-act="libre-cocher" data-id="${m.id}" ${pression(m.coche)} aria-label="${esc(m.nom)} : dans le panier">✓</button><span class="texte"><strong>${esc(m.nom)}</strong></span><button class="rond" data-act="libre-retirer" data-id="${m.id}" aria-label="Retirer ${esc(m.nom)}">✕</button></div>`).join('')}</div></section>` : ''}
+    ${carteRestes()}
     ${placard.length ? `<section class="carte"><h3>À vérifier dans tes placards</h3><p class="petit">Tes plats en demandent un peu. Coche seulement ce qu’il te manque.</p><div class="liste">${placard.map(ligne).join('')}</div></section>` : ''}
     ${retires.length ? `<details class="carte"><summary>Retirés de la liste (${retires.length})</summary><div class="puces" style="margin-top:12px">${retires.map((a) => `<button class="puce longue" data-act="article-remettre" data-id="${a}">Remettre ${esc(nom(a))}</button>`).join('')}</div></details>` : ''}
     ${coches ? `<button class="btn" data-act="ranger">J’ai fait mes courses (${coches})</button>` : ''}`;
@@ -54,7 +63,9 @@ export function creerCourses(o) {
       return `${titreFeuille(nom(a), l.rayon)}
       <section class="carte"><div class="ligne entre"><div><b>${achat(l)}</b><p class="petit nb">${prix(l)}</p></div><div class="ligne"><button class="rond" data-act="article-n" data-v="-1" aria-label="Un de moins">−</button><b class="nb">${l.n}</b><button class="rond" data-act="article-n" data-v="1" aria-label="Un de plus">+</button></div></div>
         <p class="petit nb">${l.besoin ? `Prévu dans tes repas : ${mesurePrecise(a, l.besoin)}. En stock : ${l.stock ? mesurePrecise(a, l.stock) : 'rien'}.` : ''}${l.voulu ? ` Ajouté par toi : ${mesurePrecise(a, l.voulu)}.` : ''}</p>
-        ${l.repas.length ? `<p class="petit">Pour : ${l.repas.map(esc).join(', ')}.</p>` : ''}</section>
+        ${l.repas.length ? `<p class="petit">Pour : ${l.repas.map(esc).join(', ')}.</p>` : ''}
+        ${l.restera >= 40 && l.besoin ? `<p class="petit nb">Il en restera environ ${n10(l.restera)} g. L’app en tiendra compte pour les plats suivants.</p>` : ''}</section>
+      <form data-form="pris" class="carte" novalidate><h3>Tu en as pris plus ?</h3><p class="petit">Si le magasin ne vend qu’un gros sachet, note son poids. Le reste servira aux prochains plats.</p>${champ('g', `Quantité prise (${unite(a)})`, l.pris ?? '')}<button class="btn second">Enregistrer</button></form>
       ${formPrix(a, note, l.format)}
       <button class="btn danger" data-act="article-retirer">Retirer de la liste</button>`;
     };
@@ -160,7 +171,7 @@ export function creerCourses(o) {
     'courses-periode': ({ v }) => { etat().courses.periode = +v; maj(); },
     article: ({ id }) => ficheArticle(id),
     'article-cocher': ({ id, n }) => { const c = choix(id); c.coche = !c.coche; if (c.coche) c.n = +n; maj(); },
-    'article-n': ({ v }) => { const a = o.feuille().a, l = listeCourses(etat(), auj()).lignes.find((x) => x.a === a); choix(a).n = Math.min(99, Math.max(1, l.n + +v)); maj(); },
+    'article-n': ({ v }) => { const a = o.feuille().a, l = listeCourses(etat(), auj()).lignes.find((x) => x.a === a); choix(a).n = Math.min(99, Math.max(1, l.n + +v)); delete choix(a).g; maj(); },
     'article-retirer': () => { retirerLigne(etat(), o.feuille().a, auj()); fini('Retiré de la liste'); },
     'article-remettre': ({ id }) => { delete etat().courses.retires[id]; maj(); },
     'article-ajouter': () => feuilleChercher('liste'),
@@ -191,6 +202,12 @@ export function creerCourses(o) {
     conso: (el) => { const { items } = o.feuille().conso, g = Math.round(nombre(el.value)); if (g >= 1 && g <= 5000) items[+el.dataset.v].g = g; else { o.dire('Indique une quantité entre 1 et 5000.'); el.value = items[+el.dataset.v].g; } },
   };
   const formulaires = {
+    pris: (d) => {
+      const { a } = o.feuille(), brut = d.get('g').trim(), g = Math.round(nombre(brut));
+      if (brut && !(g >= 1 && g <= 100000)) return o.dire('Indique un poids, ou vide le champ.');
+      if (brut) choix(a).g = g; else delete choix(a).g;
+      fini(brut ? 'Quantité notée' : 'Quantité conseillée rétablie');
+    },
     prix: (d) => {
       const g = Math.round(nombre(d.get('g'))), p = argent(d.get('prix'));
       if (!(g >= 1 && g <= 100000) || !p || p > 10000) return o.dire('Indique le poids du format et son prix.');
@@ -240,6 +257,13 @@ export function creerCourses(o) {
     actions, changements, formulaires, resultats, manger, rendreAuStock, sortirDuStock, lotNeuf, ajouterArticle, formPrix,
     accorder: (r) => { if (r.mange && r.pris) { rendreAuStock(r); sortirDuStock(r); } },
     stock: () => contexteStock(etat(), auj()),
+    /** Restes à finir, pour le choix des plats. `remplace` : voir restesPrevus. */
+    gaspi: (remplace) => ({ restes: restesPrevus(etat(), auj(), remplace), format: (a) => formatDe(etat(), a)?.g }),
+    noteRestes: () => {
+      // Seulement ce qui est vraiment à la maison et en quantité : pas d'alerte pour un simple calcul.
+      const d = disponible(etat(), auj()), m = [...restesPrevus(etat(), auj())].filter(([a, g]) => d.has(a) && g >= 100);
+      return m.length ? `<div class="note" role="status"><span class="nb">À cuisiner bientôt : ${listeRestes(m)}.</span><button class="lien" data-act="idees-restes">Trouver un plat</button></div>` : '';
+    },
     note: () => {
       const l = aFinir(etat(), auj(), 2);
       return l.length ? `<div class="note" role="status"><span>${l.slice(0, 3).map((x) => `<b>${esc(nom(x.a))}</b> : ${reste(x.reste)}`).join('<br>')}${l.length > 3 ? `<br>et ${l.length - 3} autre${l.length > 4 ? 's' : ''}` : ''}</span><button class="lien" data-act="courses-voir" data-v="stock">Voir mon stock</button></div>` : '';

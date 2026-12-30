@@ -4,6 +4,7 @@ import { RECETTES } from '../data/recettes.js';
 import { GROS_GROUPES } from '../data/exercices.js';
 import { SPORTS, besoins } from './besoins.js';
 import { additionner, adapter, allergenes, apports, compatible, cout, niveauBudget } from './cuisine.js';
+import { finir, utiliser } from './restes.js';
 
 export const CRENEAUX = {
   pdj: { nom: 'Petit-déjeuner', part: 0.25 },
@@ -127,10 +128,10 @@ function besoinApres(jour, creneau) {
 /**
  * Candidats classés pour un créneau.
  * ctx : { cible, jour, recents: Map id -> jours écoulés, favoris: [], filtre: fn, evites: Set,
- *         stock: { dispo: Map aliment -> grammes, urgents: Set } ou null }
+ *         stock: { dispo: Map aliment -> grammes, urgents: Set } ou null, gaspi: voir restes.js }
  */
 export function candidats(profil, creneau, ctx) {
-  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set(), stock = null } = ctx;
+  const { cible, jour, recents = new Map(), favoris = [], filtre, evites = new Set(), stock = null, gaspi = null } = ctx;
   const sport = contexteSport(jour, creneau);
   const apres = sport === 'apres' ? besoinApres(jour, creneau) : null;
   const res = [];
@@ -161,9 +162,16 @@ export function candidats(profil, creneau, ctx) {
       urgents = frais.map((i) => i.a).filter((a) => stock.urgents.has(a));
       note += Math.min(urgents.length, 2) * 14;
     }
-    res.push({ recette: r, items: aj.items, n, note, sport, urgents });
+    const c = { recette: r, items: aj.items, n, note, sport, urgents };
+    res.push(gaspi ? avecRestes(c, gaspi) : c);
   }
   return res.sort((a, b) => b.note - a.note);
+}
+
+/** Le même plat, mieux noté et légèrement ajusté s'il finit des légumes déjà achetés. */
+function avecRestes(c, gaspi) {
+  const { items, utilises, bonus } = finir(c.items, gaspi);
+  return utilises.length ? { ...c, items, n: apports(items), note: c.note + bonus, restes: utilises } : c;
 }
 
 /** Tirage pondéré : les mieux notés sortent plus souvent, sans être systématiques. */
@@ -202,13 +210,15 @@ export function composer(profil, jours, options = {}, alea = Math.random) {
     let note = alea() * 30;
     const vus = new Set(plans.flatMap((p) => p.fixes.map((r) => r.recette).filter(Boolean)));
     const cuisines = new Map(), pris = plans.flatMap((p) => p.fixes);
+    const restes = options.gaspi && new Map(options.gaspi.restes);
     const essaiJours = plans.map((p) => {
-      const jour = [];
+      const jour = [], gaspi = restes && { restes, format: options.gaspi.format, duJour: new Set() };
       for (const l of p.listes) {
         const libres = l.choix.filter((c) => !vus.has(c.recette.id));
         const pool = libres.length ? libres : l.choix;
         if (!pool.length) continue;
-        const c = tirer(pool, alea);
+        const c = tirer(gaspi ? pool.map((x) => avecRestes(x, gaspi)) : pool, alea);
+        if (gaspi) utiliser(gaspi, c.items);
         if (!libres.length) note -= 40;
         vus.add(c.recette.id);
         note += c.note;
@@ -247,7 +257,8 @@ export function raisons(c, cible, autres = []) {
   if (c.sport === 'apres') r.push('Récupération après la séance');
   if (cible && Math.abs(c.n.kcal - cible.kcal) / cible.kcal <= 0.08) r.push('Calories au plus juste');
   if (c.urgents?.length) r.push(`À finir vite : ${c.urgents.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
-  const communs = [...new Set(autres.flatMap((x) => ingredientsCommuns(c.items, x.items)))];
+  if (c.restes?.length) r.push(`Finit un reste : ${c.restes.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
+  const communs = [...new Set(autres.flatMap((x) => ingredientsCommuns(c.items, x.items)))].filter((a) => !c.restes?.includes(a));
   if (communs.length) r.push(`Réutilise : ${communs.slice(0, 2).map((a) => ALIMENTS[a].nom.toLowerCase()).join(', ')}`);
   return r;
 }

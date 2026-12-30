@@ -184,7 +184,7 @@ function vueAccueil() {
     ${ui.decalage === 0 && sport.aConfirmer() ? `<button class="lien" style="text-align:left" data-act="onglet" data-v="sport">${sport.aConfirmer()} séance${sport.aConfirmer() > 1 ? 's' : ''} à confirmer</button>` : ''}
   </section>
   ${agenda.accueil(cle)}
-  ${ui.decalage === 0 ? courses.note() + suivi.accueil() : ''}
+  ${ui.decalage === 0 ? courses.note() + courses.noteRestes() + suivi.accueil() : ''}
   ${ui.decalage === 0 && proposition(etat, cleDate()).etat === 'proposer' ? '<div class="note">Ton poids n’évolue pas comme prévu. L’app te propose un ajustement.<button class="lien" data-act="onglet" data-v="profil">Voir la proposition</button></div>' : ''}
   ${note ? `<div class="note" role="status">${note}<button class="lien" data-act="composer" data-v="1">Réadapter les plats</button></div>` : ''}
   <section class="carte">
@@ -207,7 +207,7 @@ function composerJours(nb) {
   const r = recents(cles[0]);
   for (const c of cles) r.delete(c);
   for (const j of jours) for (const x of j.repas) if (x.recette && !x.garde && !x.mange) r.set(x.recette, 1);
-  const { repas, manques } = composer(etat.profil, jours, { recents: r, favoris: etat.favoris, stock: courses.stock(), budgetJour: budgetPour(etat.budget, 'jour') });
+  const { repas, manques } = composer(etat.profil, jours, { recents: r, favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((c, x) => cles.includes(c) && x.recette && !x.garde && !x.mange), budgetJour: budgetPour(etat.budget, 'jour') });
   cles.forEach((c, i) => { jourEcrit(c).repas = repas[i]; });
   sauver();
   rendre();
@@ -238,7 +238,8 @@ function listeIdees() {
   const actuels = new Set(j.repas.map((r) => r.recette));
   const cat = ui.idee.cat;
   // Une catégorie choisie exprès passe avant le temps habituel.
-  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), evites: actuels, filtre: cat && cat !== 'stock' ? (r) => r.cats.includes(cat) : null });
+  const liste = candidats(etat.profil, c, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => k === cleActive() && x.creneau === c && x.recette && !x.mange), evites: actuels, filtre: cat && !['stock', 'restes'].includes(cat) ? (r) => r.cats.includes(cat) : null });
+  if (cat === 'restes') return { liste: liste.filter((x) => x.restes).sort((a, b) => b.restes.length - a.restes.length || b.note - a.note), cible, fixes };
   if (cat === 'stock') {
     const dispo = courses.stock()?.dispo || new Map();
     // Les plats qui finissent un produit urgent d'abord, puis ceux où il manque le moins de choses.
@@ -246,6 +247,18 @@ function listeIdees() {
     return { liste: l.sort((a, b) => b.urgents.length - a.urgents.length || a.manque.length - b.manque.length || b.note - a.note), cible, fixes };
   }
   return { liste, cible, fixes };
+}
+/** Ouvre les idées sur le repas où le plus de plats finissent un produit à utiliser. */
+function ouvrirIdees(cat, decalage) {
+  ui.decalage = decalage; ui.plats = ui.onglet = 'idees';
+  let mieux = null;
+  for (const creneau of creneauxDuJour(etat.profil, jour())) {
+    ui.idee = { creneau, cat, page: 0 };
+    const l = listeIdees().liste, note = l.filter((c) => c.urgents.length || c.restes).length * 100 + l.length;
+    if (!mieux || note > mieux.note) mieux = { note, creneau };
+  }
+  ui.idee.creneau = mieux.creneau;
+  rendre(); scrollTo(0, 0);
 }
 function vueIdees() {
   const j = jour(), dispo = creneauxDuJour(etat.profil, j);
@@ -262,10 +275,10 @@ function vueIdees() {
   ${choixBiblio()}
   ${choixJour()}
   <div class="puces defile" role="group" aria-label="Repas">${dispo.map((c) => `<button class="puce" data-act="idee-creneau" data-v="${c}" ${pression(ui.idee.creneau === c)}>${CRENEAUX[c].nom}</button>`).join('')}</div>
-  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
+  <div class="puces defile" role="group" aria-label="Catégorie"><button class="puce" data-act="idee-cat" data-v="" ${pression(!ui.idee.cat)}>Toutes</button>${etat.stock.length ? `<button class="puce" data-act="idee-cat" data-v="stock" ${pression(ui.idee.cat === 'stock')}>Avec mon stock</button>` : ''}${ui.idee.cat === 'restes' || courses.gaspi().restes.size ? `<button class="puce" data-act="idee-cat" data-v="restes" ${pression(ui.idee.cat === 'restes')}>Finir mes restes</button>` : ''}${Object.entries(CATEGORIES).map(([k, v]) => `<button class="puce" data-act="idee-cat" data-v="${k}" ${pression(ui.idee.cat === k)}>${v}</button>`).join('')}</div>
   <section class="carte">
     ${cible ? `<p class="petit nb">Environ ${n0(cible.kcal)} kcal, en ${cible.temps >= 240 ? '60 min et plus' : `${cible.temps} min maximum`}${cible.emporter ? '. À préparer d’avance : ton agenda ne laisse pas le temps de cuisiner' : ''}</p>` : ''}
-    <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}${c.manque ? `<br>${c.manque.length ? `Il manque : ${c.manque.map((i) => ALIMENTS[i.a].nom.toLowerCase()).join(', ')}` : 'Tu as tout'}` : ''}` })).join('') || (ui.idee.cat === 'stock' && '<p>Rien à faire avec ton stock seul pour ce repas. Essaie un autre moment de la journée, ou complète avec quelques courses.</p>') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
+    <div class="liste">${page.map((c) => lignePlat({ act: 'idee', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}${c.manque ? `<br>${c.manque.length ? `Il manque : ${c.manque.map((i) => ALIMENTS[i.a].nom.toLowerCase()).join(', ')}` : 'Tu as tout'}` : ''}` })).join('') || (ui.idee.cat === 'stock' && '<p>Rien à faire avec ton stock seul pour ce repas. Essaie un autre moment de la journée, ou complète avec quelques courses.</p>') || (ui.idee.cat === 'restes' && '<p>Aucun plat ne finit tes restes à ce repas. Essaie un autre moment de la journée.</p>') || '<p>Aucun plat ne correspond. Choisis une autre catégorie, ou donne-toi plus de temps dans « Sport et temps ».</p>'}</div>
     ${liste.length > 4 ? '<button class="btn second" data-act="idee-suite">Voir d’autres idées</button>' : ''}
     ${liste.length ? '<button class="btn" data-act="surprise">Surprends-moi</button>' : ''}
   </section>`;
@@ -328,7 +341,7 @@ function ficheRepas(id, modifier = false) {
     if (remplacer && !r.mange) {
       const j = jour(), fixes = j.repas.filter((x) => x.id !== id);
       const cible = cibles(etat.profil, { ...j }, fixes.filter((x) => x.creneau !== r.creneau))[r.creneau];
-      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
+      const liste = cible ? candidats(etat.profil, r.creneau, { cible, jour: j, recents: recents(cleActive()), favoris: etat.favoris, stock: courses.stock(), gaspi: courses.gaspi((k, x) => x.id === id), evites: new Set(j.repas.map((x) => x.recette)) }).slice(0, 5) : [];
       f.choix = liste;
       autres = `<section class="carte"><h3>Remplacer par</h3><div class="liste">${liste.map((c) => lignePlat({ act: 'remplacer-par', id: c.recette.id, emoji: c.recette.emoji, nom: c.recette.nom, sous: `${resume(c.n)}<br>${raisons(c, cible, fixes).join(' · ')}` })).join('') || '<p>Aucun autre plat ne convient avec ce temps et tes restrictions.</p>'}</div></section>`;
     }
@@ -686,16 +699,8 @@ const actions = {
   'reprendre-repas': ({ id, v }) => { const r = etat.jours[v].repas.find((x) => x.id === id); editeur(brouillonRepas({ nom: r.nom, recette: r.recette, items: copier(r.items) })); },
   'vers-modele': () => { const r = trouverRepas(feuille.id); editeur({ type: 'modele', nom: r.nom, favori: false, items: copier(r.items) }); },
   plats: ({ v }) => { ui.plats = v || ui.plats; ui.onglet = ui.plats === 'idees' ? 'idees' : 'recettes'; if (ui.plats !== 'idees') ui.biblio = ui.plats; rendre(); scrollTo(0, 0); },
-  'idees-stock': () => { ui.decalage = 0; ui.plats = ui.onglet = 'idees';
-    // Ouvre le repas où le plus de plats finissent un produit urgent.
-    let mieux = null;
-    for (const creneau of creneauxDuJour(etat.profil, jour())) {
-      ui.idee = { creneau, cat: 'stock', page: 0 };
-      const l = listeIdees().liste, note = l.filter((c) => c.urgents.length).length * 100 + l.length;
-      if (!mieux || note > mieux.note) mieux = { note, creneau };
-    }
-    ui.idee.creneau = mieux.creneau;
-    rendre(); scrollTo(0, 0); },
+  'idees-stock': () => ouvrirIdees('stock', 0),
+  'idees-restes': () => ouvrirIdees('restes', 1),
   modele: ({ id }) => { const m = etat.modeles.find((x) => x.id === id); editeur({ type: 'modele', id, nom: m.nom, favori: m.favori, items: copier(m.items) }); },
   'modele-nouveau': () => editeur({ type: 'modele', nom: '', favori: false, items: [] }),
   'modele-favori': () => { feuille.brouillon.favori = !feuille.brouillon.favori; rendreFeuille(); },

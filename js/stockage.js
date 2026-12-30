@@ -115,7 +115,7 @@ function lireCourses(c, connu) {
   const res = etatVide().courses;
   if (!c || typeof c !== 'object') return res;
   if ([1, 2].includes(c.periode)) res.periode = c.periode;
-  for (const [a, x] of Object.entries(c.choix || {})) if (connu(a) && x) res.choix[a] = { ...(entre(x.n, 1, 99) && { n: Math.round(x.n) }), coche: !!x.coche };
+  for (const [a, x] of Object.entries(c.choix || {})) if (connu(a) && x) res.choix[a] = { ...(entre(x.n, 1, 99) && { n: Math.round(x.n) }), ...(entre(x.g, 1, 100000) && { g: Math.round(x.g) }), coche: !!x.coche };
   for (const [a, d] of Object.entries(c.retires || {})) if (connu(a) && dateValide(d)) res.retires[a] = d;
   res.manuels = (Array.isArray(c.manuels) ? c.manuels : []).filter((m) => m && (m.a ? connu(m.a) && entre(m.g, 1, 100000) : texte(m.nom, 60).trim()))
     .map((m) => (m.a ? { id: lireId(m.id) || nouvelId(), a: m.a, g: m.g } : { id: lireId(m.id) || nouvelId(), a: null, nom: texte(m.nom, 60).trim(), coche: !!m.coche }));
